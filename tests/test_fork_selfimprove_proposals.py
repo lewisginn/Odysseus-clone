@@ -146,3 +146,25 @@ def test_activity_records_decisions(store):
     kinds = [e["kind"] for e in activity.recent()]
     assert kinds[:3] == ["proposal.edited", "proposal.approved", "proposal.created"]
     assert "needs approval again" in activity.recent()[0]["summary"]
+
+
+@pytest.mark.parametrize("kind,path,needle", [
+    ("skill", "resources/fork_skills/dev/x/SKILL.md:stream", "not allowed"),      # NTFS stream
+    ("skill", "resources/fork_skills/dev/x/SKILL.md\x00.py", "not allowed"),
+    ("skill", "resources/fork_skills/dev/x/.git/config", ".git part"),            # nested repo / gitlink
+    ("core", "src/x/GIT~1/config", ".git part"),                                  # 8.3 alias of .git
+    ("skill", "resources/fork_skills/dev/con/SKILL.md", "reserved device"),
+    ("skill", "resources/fork_skills/dev/nul.md/SKILL.md", "reserved device"),
+    ("core", "core./auth.py", "dot or space"),                                    # Windows drops the dot
+    ("core", "CORE/Auth.py", "protected"),                                        # case-insensitive FS
+    ("core", "src/SelfImprove/runner.py", "protected"),
+    ("skill", "resources/fork_skills/dev/x/.gitattributes", "protected"),
+])
+def test_windows_path_aliases_rejected(kind, path, needle):
+    with pytest.raises(P.ProposalError, match=needle):
+        P.check_files(kind, [path])
+
+
+def test_ordinary_names_still_allowed():
+    assert P.check_files("core", ["src/console.py", "src/conf.d/x.py", "src/aux_tools.py"]) == [
+        "src/console.py", "src/conf.d/x.py", "src/aux_tools.py"]

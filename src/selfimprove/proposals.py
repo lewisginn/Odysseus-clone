@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import posixpath
+import re
 import uuid
 from typing import Any, Dict, List, Optional
 
@@ -50,7 +51,12 @@ PROTECTED = (
     # The gates themselves: the fork's own tests and anything that configures pytest.
     "tests/test_fork_selfimprove_", "tests/selfimprove_", "pytest.ini", "setup.cfg", "tox.ini",
 )
-PROTECTED_NAMES = {"conftest.py"}
+PROTECTED_NAMES = {"conftest.py", ".gitattributes", ".gitmodules"}
+# Names Windows treats as devices whatever the extension (con.txt is CON).
+_RESERVED_NAMES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)),
+                   *(f"lpt{i}" for i in range(1, 10))}
+_BAD_CHARS = re.compile(r'[\x00-\x1f<>:"|?*]')
+_GIT_SHORTNAME = re.compile(r"^git~\d+$", re.I)    # NTFS 8.3 alias of .git
 
 
 class ProposalError(ValueError):
@@ -71,16 +77,30 @@ def normalize_path(raw: str) -> str:
     p = str(raw or "").strip().replace("\\", "/")
     if not p or p.startswith("/") or ":" in p.split("/")[0]:
         raise ProposalError(f"file paths must be relative to the repo: {raw!r}")
+    if _BAD_CHARS.search(p):
+        # ':' would write an NTFS alternate data stream; the rest are invalid on Windows.
+        raise ProposalError(f"file path has characters that are not allowed: {raw!r}")
     norm = posixpath.normpath(p)
     if norm.startswith("..") or norm == ".":
         raise ProposalError(f"file path escapes the repo: {raw!r}")
+    for part in norm.split("/"):
+        low = part.lower()
+        if part.endswith((".", " ")):
+            # Windows drops trailing dots and spaces, so "core./x" would really be "core/x".
+            raise ProposalError(f"file path parts may not end with a dot or space: {raw!r}")
+        if low == ".git" or _GIT_SHORTNAME.match(part):
+            raise ProposalError(f"file paths may not contain a .git part: {raw!r}")
+        if low.split(".", 1)[0] in _RESERVED_NAMES:
+            raise ProposalError(f"{part!r} is a reserved device name on Windows: {raw!r}")
     return norm
 
 
 def is_protected(path: str) -> bool:
-    if path.rsplit("/", 1)[-1] in PROTECTED_NAMES:
+    # Case-insensitive: on Windows and macOS "CORE/Auth.py" is core/auth.py.
+    low = path.lower()
+    if low.rsplit("/", 1)[-1] in PROTECTED_NAMES:
         return True
-    return any(path == p.rstrip("/") or path.startswith(p) for p in PROTECTED)
+    return any(low == p.rstrip("/").lower() or low.startswith(p.lower()) for p in PROTECTED)
 
 
 def check_files(kind: str, files: List[str]) -> List[str]:

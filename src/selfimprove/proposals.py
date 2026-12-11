@@ -250,6 +250,11 @@ class ProposalStore:
             if not files:
                 raise ProposalError("a proposal needs at least one file before it can be approved")
             check_files(p.kind, files)
+            from src.selfimprove.acceptance import AcceptanceError, validate_plan
+            try:
+                validate_plan(p.plan, p.kind)
+            except AcceptanceError as exc:
+                raise ProposalError(f"acceptance checks: {exc}") from exc
             last = (db.query(Proposal.queue_position)
                     .filter(Proposal.status == "approved", Proposal.queue_position.isnot(None))
                     .order_by(Proposal.queue_position.desc()).first())

@@ -77,7 +77,13 @@ _DRAFT_SYSTEM = (
     '"plan": "numbered implementation steps", "files": ["paths to create or change"], '
     '"risks": "", "effort": "S|M|L", "kind": "skill|mcp|config|core", '
     '"sources": ["URLs from the results that support it"]}]} '
-    f"with at most {MAX_PROPOSALS} proposals. Return an empty list if nothing is worth proposing."
+    f"with at most {MAX_PROPOSALS} proposals. Return an empty list if nothing is worth proposing. "
+    "A plan may end with acceptance checks that prove it works, as a fenced block that starts "
+    "with ```checks and holds a JSON list: for a skill, "
+    '{"id": "...", "prompt": "a question the skill should help with", '
+    '"checks": [{"type": "contains", "value": "expected text"}]}; for an MCP server, '
+    '{"id": "...", "tool": "tool_name", "arguments": {...}, '
+    '"checks": [{"type": "contains", "value": "expected text"}]}.'
 )
 
 _JSON_RE = re.compile(r"\{.*\}", re.S)
@@ -190,12 +196,25 @@ def parse_drafts(reply: str, allowed_urls: set) -> List[Dict[str, Any]]:
             continue
         sources = [u for u in (item.get("sources") or []) if isinstance(u, str) and u in allowed_urls]
         risks = str(item.get("risks") or "").strip()
+        plan, dropped = _clean_checks(plan, kind)
+        if dropped:
+            risks = f"{risks}\n\nDropped the drafted acceptance checks: {dropped}".strip()
         risks = f"{risks}\n\n{REVIEW_NOTE}".strip()
         out.append({"proposal": {
             "title": title, "summary": summary, "plan": plan, "files": files, "risks": risks,
             "effort": effort if effort in EFFORTS else "M", "kind": kind, "sources": sources[:10],
         }})
     return out
+
+
+def _clean_checks(plan: str, kind: str):
+    """Keep a drafted ```checks block only if it would pass approval; else drop it."""
+    from src.selfimprove.acceptance import BLOCK_RE, AcceptanceError, validate_plan
+    try:
+        validate_plan(plan, kind)
+        return plan, ""
+    except AcceptanceError as exc:
+        return BLOCK_RE.sub("", plan).strip(), str(exc)[:200]
 
 
 @dataclass

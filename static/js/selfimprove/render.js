@@ -162,6 +162,9 @@ export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core'])
       <input name="title" placeholder="Title" maxlength="200" value="${esc(p.title || '')}" class="si-field">
       <textarea name="summary" rows="2" placeholder="What it does and why" class="si-field">${esc(p.summary || '')}</textarea>
       <textarea name="plan" rows="6" placeholder="Implementation plan" class="si-field">${esc(p.plan || '')}</textarea>
+      <div class="si-field-note si-muted">Optional: end the plan with a <code>\`\`\`checks</code> block (JSON list) to say how to
+        tell it works. Skills: <code>{"id", "prompt", "checks"}</code>. MCP servers: <code>{"id", "tool", "arguments", "checks"}</code>.
+        The queue fails the item if any check fails.</div>
       <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/fork_skills/dev/my-skill/SKILL.md)" class="si-field">${esc((p.files || []).join('\n'))}</textarea>
       <textarea name="risks" rows="2" placeholder="Risks" class="si-field">${esc(p.risks || '')}</textarea>
       <div class="si-row">

@@ -269,3 +269,14 @@ def test_web_fetch_returns_text_only_on_success(monkeypatch):
     f = R.web_fetch()
     assert _run(f("https://e.org/ok")) == "page"
     assert _run(f("https://e.org/bad")) is None
+
+
+def test_drafted_acceptance_checks_kept_or_dropped():
+    good = "1. Write it\n```checks\n" + json.dumps([{"id": "a", "prompt": "Q", "rubric": "r"}]) + "\n```"
+    bad = "1. Write it\n```checks\n" + json.dumps([{"id": "a", "tool": "x"}]) + "\n```"
+    allowed = {URL_A}
+    out = R.parse_drafts(json.dumps({"proposals": [_draft(plan=good), _draft(title="Other", plan=bad)]}), allowed)
+    kept, dropped = out[0]["proposal"], out[1]["proposal"]
+    assert kept["plan"] == good
+    assert dropped["plan"] == "1. Write it" and "```checks" not in dropped["plan"]
+    assert "Dropped the drafted acceptance checks: tool checks need an mcp proposal" in dropped["risks"]

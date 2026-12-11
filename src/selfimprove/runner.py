@@ -296,12 +296,23 @@ async def main(entry):
         async with ClientSession(r, w) as s:
             await s.initialize()
             tools = (await s.list_tools()).tools
-            print(json.dumps({"tools": [{"name": t.name, "description": t.description or "",
-                                         "inputSchema": t.inputSchema} for t in tools]}))
+            out = {"tools": [{"name": t.name, "description": t.description or "",
+                              "inputSchema": t.inputSchema} for t in tools], "calls": []}
+            for c in json.loads(sys.argv[3]) if len(sys.argv) > 3 else []:
+                try:
+                    res = await asyncio.wait_for(s.call_tool(c["tool"], c["arguments"]), float(sys.argv[4]))
+                    text = "\n".join(getattr(b, "text", "") for b in res.content if getattr(b, "text", None))
+                    out["calls"].append({"id": c["id"], "is_error": bool(res.isError), "text": text[:20000]})
+                except BaseException as exc:  # noqa: BLE001 - report, never crash the driver
+                    if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                        raise
+                    out["calls"].append({"id": c["id"], "error": f"{type(exc).__name__}: {exc}"[:500]})
+            print(json.dumps(out))
 
 asyncio.run(asyncio.wait_for(main(sys.argv[1]), float(sys.argv[2])))
 """
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TOOL_CALL_TIMEOUT = 20.0   # seconds per acceptance tool call
 
 
 def mcp_entry(files: List[str]) -> Optional[str]:
@@ -345,15 +356,28 @@ def mcp_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig, timeout: flo
     entry = mcp_entry(proposal["files"])
     if not entry:
         return gate("mcp", False, "no server entry point: add mcp_servers/fork_<name>/server.py to the plan")
-    proc = run_limited([cfg.python, "-c", _MCP_DRIVER, entry, str(timeout)], wt, timeout + 15, cfg.memory_mb)
+    from src.selfimprove import acceptance
+    tool_checks = acceptance.parse(proposal.get("plan", "")).tools
+    calls = json.dumps([tc.as_call() for tc in tool_checks])
+    total = timeout + TOOL_CALL_TIMEOUT * len(tool_checks)
+    proc = run_limited([cfg.python, "-c", _MCP_DRIVER, entry, str(total), calls, str(TOOL_CALL_TIMEOUT)],
+                       wt, total + 15, cfg.memory_mb)
     if proc.returncode != 0:
         return gate("mcp", False, {"output": _tail(proc.stderr or proc.stdout)})
     try:
-        tools = json.loads(proc.stdout.strip().splitlines()[-1])["tools"]
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+        tools = out["tools"]
     except (ValueError, KeyError, IndexError):
         return gate("mcp", False, {"output": "server did not complete the MCP handshake\n" + _tail(proc.stdout)})
     problems = check_tools(tools)
-    detail: Any = problems or f"{len(tools)} tool(s): " + ", ".join(t["name"] for t in tools)
+    names = {t["name"] for t in tools}
+    problems += [f"{tc.id}: the server has no tool {tc.tool!r}" for tc in tool_checks if tc.tool not in names]
+    if not problems:
+        problems += acceptance.judge_tool_results(tool_checks, out.get("calls", []))
+    summary = f"{len(tools)} tool(s): " + ", ".join(t["name"] for t in tools)
+    if tool_checks and not problems:
+        summary += f"; {len(tool_checks)} acceptance check(s) passed"
+    detail: Any = problems or summary
     return gate("mcp", not problems, detail)
 
 
@@ -476,8 +500,12 @@ def model_evaluator(owner: Optional[str] = None) -> Evaluate:
     from src.selfimprove.instructions import get_store
 
     async def evaluate(proposal, written):
+        from src.selfimprove import acceptance
         skills = {p: t for p, t in written.items() if Path(p).name == "SKILL.md"}
+        prompt_checks = acceptance.parse(proposal.get("plan", "")).prompts
         if not skills:
+            if prompt_checks:
+                return gate("evals", False, "the plan has prompt checks but no SKILL.md was written")
             return gate("evals", True, "no prompt-visible change; skipped")
         baseline = get_store().live_text() or ""
         blocks = []
@@ -485,10 +513,16 @@ def model_evaluator(owner: Optional[str] = None) -> Evaluate:
             fm, body = parse_frontmatter(text)
             blocks.append(f"## Skill: {fm.get('name') or Path(path).parent.name}\n{body[:6000]}")
         candidate = (baseline + "\n\n" + "\n\n".join(blocks)).strip()
-        report = await evals_mod.run_eval(candidate, baseline, evals_mod.load_cases(),
-                                          evals_mod.model_generate(owner), evals_mod.model_judge(owner))
-        return gate("evals", report.get("passed"), {"summary": report.get("summary"),
-                                                    "reasons": report.get("reasons")})
+        generate, judge = evals_mod.model_generate(owner), evals_mod.model_judge(owner)
+        report = await evals_mod.run_eval(candidate, baseline, evals_mod.load_cases(), generate, judge)
+        detail = {"summary": report.get("summary"), "reasons": report.get("reasons")}
+        passed = bool(report.get("passed"))
+        if prompt_checks:
+            acc = await acceptance.run_prompt_checks(candidate, prompt_checks, generate, judge)
+            failures = acceptance.judge_prompt_results(acc)
+            detail["acceptance"] = failures or f"{len(prompt_checks)} acceptance check(s) passed"
+            passed = passed and not failures
+        return gate("evals", passed, detail)
 
     return evaluate
 

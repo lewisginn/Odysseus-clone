@@ -88,8 +88,8 @@ All three are admin-only and show up in Tasks.
    - **policy.** Only the approved files change, and no protected path. No package installs unless the plan contains the same command. Code contacts only hosts the plan names. Python imports must be stdlib, local, or already installed. Network modules, `subprocess`, shell calls, `__import__`, absolute or home-directory paths each need the plan to say so.
    - **syntax.** `py_compile`, `node --check`, JSON, and SKILL.md frontmatter (the name must match its folder).
    - **tests.** The relevant slice per kind, plus any `tests/test_fork_*` the item adds, plus `ODYSSEUS_SELFIMPROVE_TESTS`. They run in a subprocess with secrets stripped from the environment, proxies pointed at a dead port, `PIP_NO_INDEX`, a private data dir, a time limit, and on POSIX CPU and memory rlimits.
-   - **mcp** (MCP items only). Starts the new server over stdio in the same sandbox with the official MCP client. It must complete the handshake and list at least one tool, each with a unique valid name, a description, and a valid JSON Schema object for its input.
-   - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress. Other kinds skip this gate and say so.
+   - **mcp** (MCP items only). Starts the new server over stdio in the same sandbox with the official MCP client. It must complete the handshake and list at least one tool, each with a unique valid name, a description, and a valid JSON Schema object for its input. Then it runs the plan's tool acceptance checks (below), 20 s per call.
+   - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress, and the plan's prompt acceptance checks must pass outright. Other kinds skip this gate and say so.
 5. **Commit** the approved files on the item branch, pass or fail, so you can inspect what was produced.
 6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Bringing that work into the branch you run is **your** step. Either:
    - use the Queue tab's **Ready to merge** panel: review the commits and the diff, then click Merge. It fast-forwards only, and refuses when the working tree has uncommitted changes, HEAD is detached, or the integration branch moved since you reviewed it. Restart afterwards. Or:
@@ -100,6 +100,25 @@ All three are admin-only and show up in Tasks.
    ```
 
 7. **Clean up.** The worktree is always removed. The item is marked `done` or `failed` with a per-gate report. Every step is in the Activity tab. The queue moves on. A restart mid-item marks that item failed at startup.
+
+### Acceptance checks
+
+A plan can end with a fenced `checks` block that says how to tell the change works. It is part of the plan, so it is covered by the approval hash: you approve the checks with the plan. Approval refuses a malformed block. Research drafts may include one; an invalid drafted block is dropped and noted in the risks.
+
+````text
+```checks
+[
+  {"id": "lint-hint", "prompt": "How do I lint SystemVerilog?",
+   "checks": [{"type": "contains", "value": "verilator --lint-only"}]},
+  {"id": "parse", "tool": "parse_vcd", "arguments": {"path": "tests/data/a.vcd"},
+   "checks": [{"type": "contains", "value": "clk"}]}
+]
+```
+````
+
+- **Prompt checks** (skills only): an eval case (`checks` and/or `rubric`). The live instructions plus the new skill must pass every check, and a rubric must score at least 0.6.
+- **Tool checks** (MCP servers only): calls the tool with `arguments`. The call must not error, and its text output must pass `checks`.
+- Check types: `contains`, `not_contains`, `regex`, `not_regex`, `min_chars`, `max_chars`. At most 10 checks. Code: `src/selfimprove/acceptance.py`.
 
 ### What each kind may touch
 

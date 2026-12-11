@@ -1,5 +1,6 @@
 """Fork milestone 6: the queue runner, against a throwaway git repository."""
 
+import json
 import asyncio
 import subprocess
 import sys
@@ -367,3 +368,83 @@ def test_check_tools_and_entry():
     assert RN.mcp_entry(["mcp_servers/fork_a/util.py", "mcp_servers/fork_a/server.py"]) == "mcp_servers/fork_a/server.py"
     assert RN.mcp_entry(["mcp_servers/fork_a/only.py"]) == "mcp_servers/fork_a/only.py"
     assert RN.mcp_entry(["mcp_servers/fork_a/a.py", "mcp_servers/fork_a/b.py"]) is None
+
+
+def _checks(items):
+    return "1. Write the server\n\n```checks\n" + json.dumps(items) + "\n```\n"
+
+
+def test_mcp_acceptance_tool_checks(repo, tmp_path, store):
+    plan = _checks([{"id": "echoes", "tool": "echo", "arguments": {"text": "hello clk"},
+                     "checks": [{"type": "contains", "value": "clk"}]}])
+    pid = approved(store, title="Echo MCP", files=(MCP_FILE,), kind="mcp", plan=plan)
+    res = run(RN.run_item(pid, implement=impl({MCP_FILE: GOOD_MCP}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert res["ok"], res
+    assert next(g for g in res["gates"] if g["name"] == "mcp")["detail"] == \
+        "1 tool(s): echo; 1 acceptance check(s) passed"
+
+    plan = _checks([{"id": "wrong", "tool": "echo", "arguments": {"text": "nope"},
+                     "checks": [{"type": "contains", "value": "clk"}]},
+                    {"id": "missing", "tool": "parse_vcd", "arguments": {}}])
+    pid = approved(store, title="Echo MCP 2", files=("mcp_servers/fork_echo2/server.py",), kind="mcp", plan=plan)
+    res = run(RN.run_item(pid, implement=impl({"mcp_servers/fork_echo2/server.py": GOOD_MCP}),
+                          evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    detail = next(g for g in res["gates"] if g["name"] == "mcp")["detail"]
+    assert not res["ok"] and detail == ["missing: the server has no tool 'parse_vcd'"]
+
+    plan = _checks([{"id": "wrong", "tool": "echo", "arguments": {"text": "nope"},
+                     "checks": [{"type": "contains", "value": "clk"}]}])
+    pid = approved(store, title="Echo MCP 3", files=("mcp_servers/fork_echo3/server.py",), kind="mcp", plan=plan)
+    res = run(RN.run_item(pid, implement=impl({"mcp_servers/fork_echo3/server.py": GOOD_MCP}),
+                          evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    detail = next(g for g in res["gates"] if g["name"] == "mcp")["detail"]
+    assert not res["ok"] and detail == ["wrong: echo output failed contains 'clk'"]
+
+
+def test_mcp_acceptance_tool_that_raises(repo, tmp_path, store):
+    raising = GOOD_MCP.replace('return [TextContent(type="text", text=arguments.get("text", ""))]',
+                               'raise RuntimeError("boom")')
+    plan = _checks([{"id": "call", "tool": "echo", "arguments": {"text": "x"}}])
+    pid = approved(store, title="Raising MCP", files=(MCP_FILE,), kind="mcp", plan=plan)
+    res = run(RN.run_item(pid, implement=impl({MCP_FILE: raising}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    detail = next(g for g in res["gates"] if g["name"] == "mcp")["detail"]
+    assert not res["ok"] and len(detail) == 1 and detail[0].startswith("call: echo returned an error")
+
+
+def test_skill_prompt_acceptance_checks(monkeypatch):
+    from src.selfimprove import evals as evals_mod
+    from src.selfimprove import instructions
+
+    class LiveStore:
+        def live_text(self):
+            return "Be brief."
+
+    monkeypatch.setattr(instructions, "get_store", lambda: LiveStore())
+    monkeypatch.setattr(evals_mod, "load_cases",
+                        lambda: [evals_mod.EvalCase("any", "hi", [{"type": "min_chars", "value": 0}])])
+    prompts = []
+
+    def fake_generate(owner=None):
+        async def gen(system_text, prompt):
+            prompts.append((system_text, prompt))
+            return "Run verilator --lint-only" if "sv-lint" in system_text else "no idea"
+        return gen
+
+    monkeypatch.setattr(evals_mod, "model_generate", fake_generate)
+    monkeypatch.setattr(evals_mod, "model_judge", lambda owner=None: None)
+    evaluate = RN.model_evaluator()
+    plan = "1. Write it\n```checks\n" + json.dumps([
+        {"id": "lint", "prompt": "How do I lint SV?", "checks": [{"type": "contains", "value": "verilator"}]}]) + "\n```"
+    proposal = {"plan": plan, "kind": "skill"}
+    g = run(evaluate(proposal, {SKILL: GOOD_SKILL}))
+    assert g["ok"] and g["detail"]["acceptance"] == "1 acceptance check(s) passed"
+    assert prompts[-1][1] == "How do I lint SV?"
+
+    other = GOOD_SKILL.replace("sv-lint", "other-skill")
+    g = run(evaluate(proposal, {"resources/fork_skills/dev/other-skill/SKILL.md": other}))
+    assert not g["ok"] and g["detail"]["acceptance"] == ["lint: failed contains 'verilator'"]
+
+    g = run(evaluate(proposal, {}))
+    assert not g["ok"] and "no SKILL.md" in g["detail"]

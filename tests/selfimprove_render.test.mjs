@@ -162,3 +162,20 @@ test('automation rows reflect task state', () => {
   assert.match(row, /data-act="auto-resume" data-id="t&lt;1&gt;"/);
   assert.match(row, /data-act="auto-remove"/);
 });
+
+import { integrationPanel } from '../static/js/selfimprove/render.js';
+
+test('integrationPanel shows reviewable commits and gates the merge button', () => {
+  assert.equal(integrationPanel(null), '');
+  assert.equal(integrationPanel({ available: true, exists: true, commits: [] }), '');
+  const st = { available: true, exists: true, current: 'main', branch: 'selfimprove/integration', head: 'f'.repeat(40),
+               can_merge: true, commits: [{ sha: 'abcdef0123456789', subject: 'selfimprove: <lint>' }] };
+  const html = integrationPanel(st);
+  assert.match(html, /Ready to merge into main/);
+  assert.ok(html.includes('selfimprove: &lt;lint&gt;'));
+  assert.match(html, new RegExp(`data-act="ig-merge" data-id="${'f'.repeat(40)}" >Merge`));
+  const blocked = integrationPanel({ ...st, can_merge: false, reason: 'uncommitted changes' });
+  assert.match(blocked, /data-act="ig-merge"[^>]*disabled/);
+  assert.match(blocked, /uncommitted changes/);
+  assert.match(integrationPanel(st, { diff: '+<x>', truncated: true }), /\+&lt;x&gt;\n… \(truncated\)/);
+});

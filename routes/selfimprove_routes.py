@@ -101,6 +101,10 @@ class BgModelRequest(BaseModel):
     model: str = Field("", max_length=200)
 
 
+class MergeRequest(BaseModel):
+    head: str = Field(..., min_length=40, max_length=40)
+
+
 class ReorderRequest(BaseModel):
     ids: list = Field(default_factory=list, max_length=500)
 
@@ -175,6 +179,25 @@ def setup_selfimprove_routes() -> APIRouter:
 
         _rewrite_task = asyncio.create_task(_run())
         return {"status": "started"}
+
+    # -- integration branch -> running branch (explicit, reviewed) -----------
+    @router.get("/integration")
+    async def integration_status():
+        from src.selfimprove import integration
+        return await asyncio.to_thread(integration.status)
+
+    @router.get("/integration/diff")
+    async def integration_diff():
+        from src.selfimprove import integration
+        return await asyncio.to_thread(integration.diff)
+
+    @router.post("/integration/merge")
+    async def integration_merge(req: MergeRequest):
+        from src.selfimprove import integration
+        try:
+            return await asyncio.to_thread(integration.merge, req.head)
+        except integration.IntegrationError as exc:
+            raise HTTPException(409, str(exc))
 
     # -- background-worker model (milestone 7) ------------------------------
     @router.get("/settings")

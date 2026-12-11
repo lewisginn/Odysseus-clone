@@ -256,3 +256,26 @@ export function automationRow(a, t) {
       ${btns}
     </div>`;
 }
+
+// Queue tab: work the queue merged into the integration branch, waiting for
+// you to review and merge into the branch you run.
+export function integrationPanel(st, diff = null) {
+  if (!st || !st.available || !st.exists || !(st.commits || []).length) return '';
+  const commits = st.commits.map(c =>
+    `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject)}</li>`).join('');
+  const reason = st.can_merge ? '' : `<div style="color:var(--warn)">${esc(st.reason || '')}</div>`;
+  const diffHtml = diff === null ? '' : `<pre class="si-integration-diff" style="margin:4px 0 0;white-space:pre;overflow:auto;max-height:24em;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(diff.diff || '(empty)')}${diff.truncated ? '\n… (truncated)' : ''}</pre>`;
+  return `
+    <div class="si-integration" style="border:1px solid var(--green);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <strong>Ready to merge into ${esc(st.current || 'your branch')}</strong>
+        <span style="opacity:.75">${esc(st.commits.length)} commit(s) on <code>${esc(st.branch)}</code></span>
+        <span style="flex:1"></span>
+        <button type="button" class="memory-toolbar-btn" data-act="ig-diff">${diff === null ? 'Review diff' : 'Hide diff'}</button>
+        <button type="button" class="memory-toolbar-btn active" data-act="ig-merge" data-id="${esc(st.head || '')}" ${st.can_merge ? '' : 'disabled'}>Merge</button>
+      </div>
+      <ul style="margin:0 0 0 1em;padding:0">${commits}</ul>
+      ${reason}
+      ${diffHtml}
+    </div>`;
+}

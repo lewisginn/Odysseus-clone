@@ -90,7 +90,9 @@ All three are admin-only and show up in Tasks.
    - **tests.** The relevant slice per kind, plus any `tests/test_fork_*` the item adds, plus `ODYSSEUS_SELFIMPROVE_TESTS`. They run in a subprocess with secrets stripped from the environment, proxies pointed at a dead port, `PIP_NO_INDEX`, a private data dir, a time limit, and on POSIX CPU and memory rlimits.
    - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress. Other kinds skip this gate and say so.
 5. **Commit** the approved files on the item branch, pass or fail, so you can inspect what was produced.
-6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Merging `selfimprove/integration` into the branch you run is **your** step:
+6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Bringing that work into the branch you run is **your** step. Either:
+   - use the Queue tab's **Ready to merge** panel: review the commits and the diff, then click Merge. It fast-forwards only, and refuses when the working tree has uncommitted changes, HEAD is detached, or the integration branch moved since you reviewed it. Restart afterwards. Or:
+   - run this by hand:
 
    ```bash
    git merge selfimprove/integration

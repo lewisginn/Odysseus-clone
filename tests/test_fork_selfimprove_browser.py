@@ -87,6 +87,16 @@ const HARNESS = process.argv[2];
     if (url.pathname === '/api/selfimprove/queue' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.queue || { paused: false, items: [], history: [] }) });
     }
+    if (url.pathname === '/api/selfimprove/integration') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.integration || { available: true, exists: false, commits: [] }) });
+    }
+    if (url.pathname === '/api/selfimprove/integration/diff') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ diff: 'diff --git a/x b/x\n+added', truncated: false }) });
+    }
+    if (url.pathname === '/api/selfimprove/integration/merge') {
+      state.integration = { ...state.integration, commits: [] };
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ merged: 1, branch: 'main', restart_required: true }) });
+    }
     if (url.pathname === '/api/tasks' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ tasks: state.tasks || [] }) });
     }
@@ -434,3 +444,28 @@ def test_enter_in_panel_forms_does_not_navigate():
     result.marker = await page.evaluate(() => window.__marker);
     """)
     assert out["marker"] == 42
+
+
+def test_queue_tab_review_and_merge_integration():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    const head = 'c'.repeat(40);
+    state.integration = { available: true, exists: true, current: 'main', branch: 'selfimprove/integration',
+      head, can_merge: true, commits: [{ sha: head, subject: 'selfimprove: SV lint skill' }] };
+    page.on('dialog', d => { result.dialog = d.message(); d.accept(); });
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="queue"]');
+    await page.waitForSelector('.si-integration');
+    await page.click('[data-act="ig-diff"]');
+    await page.waitForSelector('.si-integration-diff');
+    result.diff = await page.textContent('.si-integration-diff');
+    await page.click('[data-act="ig-merge"]');
+    await page.waitForFunction(() => !document.querySelector('.si-integration'));
+    result.status = await page.textContent('#si-status');
+    """)
+    assert "+added" in out["diff"]
+    assert "Restart Odysseus" in out["dialog"]
+    merges = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/selfimprove/integration/merge"]
+    assert merges == [{"head": "c" * 40}]
+    assert out["status"] == "Merged 1 commit(s) into main. Restart Odysseus to load them."

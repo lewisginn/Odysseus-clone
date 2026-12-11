@@ -63,7 +63,10 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 - Make page fetching a setting, off by default, because it adds outbound GETs.
 - Later, optionally hand a focus to upstream's `DeepResearcher` for one deep dive per week.
 
-## 5. Merge-to-running-branch button
+## 5. Merge-to-running-branch button (done)
+
+Built: the Queue tab's **Ready to merge** panel (`src/selfimprove/integration.py`). The original plan follows.
+
 
 **Why.** You merge `selfimprove/integration` by hand today. That's on purpose, but a reviewed one-click merge would help.
 

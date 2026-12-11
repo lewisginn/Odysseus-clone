@@ -118,11 +118,18 @@ def container_name() -> str:
 
 def run(cmd: List[str], worktree: Path, timeout: float, memory_mb: int, cfg: SandboxConfig,
         host_python: Optional[str] = None) -> subprocess.CompletedProcess:
+    from src.selfimprove import procs
+
     name = container_name()
     args = docker_command(cmd, worktree, name=name, memory_mb=memory_mb, cfg=cfg, host_python=host_python)
+
+    def _kill():
+        subprocess.run([cfg.docker, "rm", "-f", name], capture_output=True, timeout=60)
+
     try:
-        return subprocess.run(args, capture_output=True, text=True, timeout=timeout + 30,
-                              stdin=subprocess.DEVNULL)
+        with procs.registered(_kill):
+            return subprocess.run(args, capture_output=True, text=True, timeout=timeout + 30,
+                                  stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as exc:
         return subprocess.CompletedProcess(cmd, 124, _text(exc.stdout), f"timed out after {timeout:.0f}s")
     finally:

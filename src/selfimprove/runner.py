@@ -47,6 +47,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from src.selfimprove import activity
 from src.selfimprove import sandbox as sandbox_mod
+from src.selfimprove import procs as procs_mod
 from src.selfimprove.policy import check_change
 from src.selfimprove.sandbox import SandboxConfig
 from src.selfimprove.proposals import ProposalError, ProposalStore, get_proposal_store
@@ -277,6 +278,11 @@ def run_tree(cmd: List[str], cwd: Path, env: Dict[str, str], timeout: float,
     proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             encoding="utf-8", errors="replace", **kwargs)
+    with procs_mod.registered(lambda: _kill_tree(proc)):
+        return _finish(proc, cmd, timeout)
+
+
+def _finish(proc: subprocess.Popen, cmd: List[str], timeout: float) -> subprocess.CompletedProcess:
     try:
         out, err = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -957,7 +963,14 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             activity.log("queue.gate.evals", f"evals: {'passed' if g['ok'] else 'FAILED'}", ref_id=pid)
             return written
 
-        written = await asyncio.wait_for(_work(), timeout=cfg.item_timeout)
+        try:
+            written = await asyncio.wait_for(_work(), timeout=cfg.item_timeout)
+        except asyncio.TimeoutError:
+            # The coroutine is cancelled but a gate thread and its process may
+            # still be running in the worktree: end them before any cleanup.
+            procs_mod.kill_all()
+            await asyncio.to_thread(procs_mod.wait_idle)
+            raise
         tripped = await asyncio.to_thread(restore_git_control, control)
         control = None
         if tripped:

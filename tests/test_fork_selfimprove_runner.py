@@ -676,3 +676,25 @@ def test_clean_exit_reaps_background_children(tmp_path):
     assert proc.returncode == 0 and "done" in proc.stdout
     time.sleep(4)
     assert not marker.exists()
+
+
+def test_item_timeout_kills_a_running_gate(repo, tmp_path, store):
+    """The item limit ends a gate's process too, not just the coroutine waiting on it."""
+    from src.selfimprove import procs
+
+    marker = tmp_path / "gate-still-running"
+    test_file = "tests/test_fork_slow_gate.py"
+    slow_test = ("import pathlib, time\n\n"
+                 "def test_slow():\n"
+                 "    time.sleep(8)\n"
+                 f"    pathlib.Path(r'{marker}').write_text('x')\n")
+    pid = approved(store, files=(SKILL, test_file),
+                   plan=f"1. Write the skill\n2. Add a test that writes to {marker}")
+    started = time.monotonic()
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL, test_file: slow_test}),
+                          evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path, item_timeout=3, test_timeout=120)))
+    assert "timed out" in res["reason"]
+    assert time.monotonic() - started < 15 and procs.active() == 0
+    time.sleep(7)
+    assert not marker.exists()                # the pytest process really died

@@ -1,7 +1,7 @@
 // Fork: Proposals tab: pending suggestions with drafted plans. Approve sends an
 // item to the queue; edit or reject; manual proposals can be written here.
 import { api } from '../api.js';
-import { esc, filesFromText, proposalCard, proposalForm } from '../render.js';
+import { SEEN_KEY, digestBanner, esc, filesFromText, proposalCard, proposalForm } from '../render.js';
 
 export const id = 'proposals';
 export const label = 'Proposals';
@@ -11,9 +11,23 @@ let filter = 'pending';
 let editing = null;     // proposal id, or 'new'
 let kinds = ['skill', 'mcp', 'config', 'core'];
 
+function seenId() {
+  try { return Number(localStorage.getItem(SEEN_KEY) || 0) || 0; } catch (_) { return 0; }
+}
+
+function markSeen(latest) {
+  try { localStorage.setItem(SEEN_KEY, String(latest || 0)); } catch (_) { /* storage blocked */ }
+}
+
 export async function render(el, ctx) {
   const statuses = filter === 'all' ? '' : `?status=${filter}`;
-  const data = await api(`/proposals${statuses}`);
+  const since = seenId();
+  const [data, digest] = await Promise.all([
+    api(`/proposals${statuses}`),
+    api(`/activity/digest?since_id=${since}`).catch(() => null),
+  ]);
+  // First visit: start counting from now rather than greeting you with history.
+  if (digest && !since) markSeen(digest.latest_id);
   kinds = data.kinds || kinds;
   const items = data.proposals;
   const filters = ['pending', 'approved', 'rejected', 'all'].map(f =>
@@ -28,6 +42,7 @@ export async function render(el, ctx) {
       <button class="memory-toolbar-btn" data-act="p-new">New proposal</button>
     </div>
     <div id="si-status" class="si-status"></div>
+    ${digestBanner(digest)}
     <div class="si-scroll">
       ${editing === 'new' ? proposalForm({}, kinds) : ''}
       ${items.length ? items.map(p => editing === p.id ? proposalForm(p, kinds) : proposalCard(p, expanded.has(p.id))).join('')
@@ -46,6 +61,7 @@ function readForm(el, pid) {
 export async function onAction(act, pid, el, ctx) {
   switch (act) {
     case 'p-filter': filter = pid; editing = null; return true;
+    case 'digest-seen': markSeen(pid); return true;
     case 'p-toggle': expanded.has(pid) ? expanded.delete(pid) : expanded.add(pid); return true;
     case 'p-new': editing = 'new'; return true;
     case 'p-edit': editing = pid; return true;

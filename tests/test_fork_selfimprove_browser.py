@@ -160,6 +160,13 @@ const HARNESS = process.argv[2];
       }
       return route.fulfill({ contentType: 'application/json', body: '{"ok": true}' });
     }
+    if (url.pathname === '/api/selfimprove/activity/digest') {
+      const since = Number(url.searchParams.get('since_id') || 0);
+      const d = state.digest || { latest_id: 0, events: 0, counts: {}, attention: [] };
+      const fresh = since < d.latest_id;
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(
+        fresh ? { ...d, since_id: since } : { since_id: since, latest_id: d.latest_id, events: 0, counts: {}, attention: [] }) });
+    }
     if (url.pathname === '/api/selfimprove/activity') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: state.events || [] }) });
     }
@@ -667,3 +674,31 @@ def test_evals_tab_add_validate_toggle_delete():
         ("POST", "/api/selfimprove/evals/editor/direct-factual/enabled", {"enabled": False}),
         ("DELETE", "/api/selfimprove/evals/editor/verilog-answer", None),
     ]
+
+
+def test_while_you_were_away_digest():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.digest = { latest_id: 40, events: 7, ready_to_merge: 1,
+      counts: { drafted: 2, merged: 1, failed: 1, promoted: 0, rewrite_candidates: 0 },
+      attention: [{ id: 39, kind: 'queue.item_failed', summary: 'Failed (tests gate failed): Echo MCP' }] };
+    await page.goto('http://fork.test/');
+    await page.evaluate(() => localStorage.removeItem('odysseus-fork-seen-activity'));
+    await page.click('#tool-selfimprove-btn');
+    await page.waitForSelector('button[data-tab="proposals"].active, #si-status');
+    await page.waitForTimeout(300);
+    result.firstVisit = !!(await page.$('.si-digest'));
+    result.baseline = await page.evaluate(() => localStorage.getItem('odysseus-fork-seen-activity'));
+    await page.evaluate(() => localStorage.setItem('odysseus-fork-seen-activity', '30'));
+    await page.click('button[data-tab="queue"]');
+    await page.click('button[data-tab="proposals"]');
+    await page.waitForSelector('.si-digest');
+    result.text = await page.textContent('.si-digest');
+    await page.click('[data-act="digest-seen"]');
+    await page.waitForFunction(() => !document.querySelector('.si-digest'));
+    result.seen = await page.evaluate(() => localStorage.getItem('odysseus-fork-seen-activity'));
+    """)
+    assert out["firstVisit"] is False and out["baseline"] == "40"
+    assert "2 research proposals drafted · 1 item merged · 1 item failed · 1 commit ready to merge" in out["text"]
+    assert "Failed (tests gate failed): Echo MCP" in out["text"]
+    assert out["seen"] == "40"

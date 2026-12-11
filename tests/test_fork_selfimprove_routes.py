@@ -236,3 +236,20 @@ def test_eval_editor_routes(env, monkeypatch, tmp_path):
     assert client.delete("/api/selfimprove/evals/editor/my-case").status_code == 404
     admin["ok"] = False
     assert client.put("/api/selfimprove/evals/editor/z", json={"prompt": "Q", "rubric": "r"}).status_code == 403
+
+
+def test_activity_digest(env, monkeypatch):
+    client, _, _ = env
+    from src.selfimprove import activity, integration
+    monkeypatch.setattr(integration, "status", lambda cfg=None: {"available": True, "commits": [{}, {}]})
+    start = client.get("/api/selfimprove/activity/digest").json()["latest_id"]
+    activity.log("proposal.created", "New research proposal: A")
+    activity.log("proposal.created", "New manual proposal: B")       # yours: not "drafted"
+    activity.log("queue.item_done", "Merged into selfimprove/integration: A")
+    activity.log("queue.item_failed", "Failed (tests gate failed): C")
+    activity.log("queue.gate.git_safety", "git-safety: FAILED ...")
+    d = client.get(f"/api/selfimprove/activity/digest?since_id={start}").json()
+    assert d["counts"] == {"drafted": 1, "merged": 1, "failed": 1, "promoted": 0, "rewrite_candidates": 0}
+    assert d["events"] == 5 and d["latest_id"] > start and d["ready_to_merge"] == 2
+    assert [a["kind"] for a in d["attention"]] == ["queue.gate.git_safety", "queue.item_failed"]
+    assert client.get(f"/api/selfimprove/activity/digest?since_id={d['latest_id']}").json()["events"] == 0

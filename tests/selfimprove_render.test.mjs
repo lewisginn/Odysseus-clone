@@ -243,3 +243,18 @@ test('evalCaseRow offers the right actions per source', () => {
   assert.match(evalCaseForm({ id: 'a', prompt: 'p', source: 'bundled' }), /readonly.*overrides the bundled/s);
   assert.ok(!evalCaseForm().includes('readonly'));
 });
+
+import { digestBanner } from '../static/js/selfimprove/render.js';
+
+test('digestBanner summarises what happened while away', () => {
+  assert.equal(digestBanner(null), '');
+  assert.equal(digestBanner({ since_id: 0, events: 9, counts: { merged: 2 } }), '');    // first visit
+  assert.equal(digestBanner({ since_id: 5, events: 0, counts: {} }), '');
+  assert.equal(digestBanner({ since_id: 5, events: 3, counts: {}, attention: [] }), ''); // only noise
+  const html = digestBanner({ since_id: 5, latest_id: 42, events: 12, ready_to_merge: 1,
+    counts: { drafted: 3, merged: 1, failed: 1, promoted: 0, rewrite_candidates: 1 },
+    attention: [{ summary: 'Failed (<tests> gate failed): X' }] });
+  assert.match(html, /3 research proposals drafted · 1 item merged · 1 item failed · 1 rewrite candidate to review · 1 commit ready to merge/);
+  assert.match(html, /data-act="digest-seen" data-id="42"/);
+  assert.match(html, /&lt;tests&gt;/);
+});

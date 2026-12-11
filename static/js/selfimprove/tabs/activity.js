@@ -1,12 +1,16 @@
 // Fork: Activity tab: everything the self-improvement system did, newest first.
 import { api } from '../api.js';
-import { esc, kindColor } from '../render.js';
+import { SEEN_KEY, esc, kindColor } from '../render.js';
 
 export const id = 'activity';
 export const label = 'Activity';
 
 export async function render(el) {
   const { events } = await api('/activity?limit=200');
+  // Reading the log counts as catching up: the Proposals digest starts over.
+  if (events.length) {
+    try { localStorage.setItem(SEEN_KEY, String(events[0].id)); } catch (_) { /* storage blocked */ }
+  }
   el.innerHTML = `
     <div class="si-row">
       <span>${events.length ? `${events.length} most recent events` : ''}</span>

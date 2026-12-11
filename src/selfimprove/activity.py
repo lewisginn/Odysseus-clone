@@ -55,3 +55,40 @@ def recent(limit: int = 100, kind_prefix: Optional[str] = None,
         } for r in rows]
     finally:
         db.close()
+
+
+# -- "while you were away" digest ---------------------------------------------
+# What happened since the event id the UI last showed you, grouped into the
+# few things worth knowing on return. Anything needing a look is listed too.
+
+DIGEST_GROUPS = {
+    "drafted": ("proposal.created", "New research proposal"),
+    "merged": ("queue.item_done", None),
+    "failed": ("queue.item_failed", None),
+    "promoted": ("rewrite.promoted", None),
+    "rewrite_candidates": ("rewrite.candidate", None),
+}
+ATTENTION_KINDS = ("queue.item_failed", "queue.gate.git_safety", "queue.gate.integrity",
+                   "research.error", "rewrite.error", "queue.error")
+
+
+def digest(since_id: int = 0, attention_limit: int = 5) -> Dict[str, Any]:
+    db = _session_factory()
+    try:
+        latest = db.query(ActivityEvent.id).order_by(ActivityEvent.id.desc()).first()
+        latest_id = latest[0] if latest else 0
+        rows = (db.query(ActivityEvent.id, ActivityEvent.kind, ActivityEvent.summary, ActivityEvent.ref_id)
+                .filter(ActivityEvent.id > max(0, int(since_id)))
+                .order_by(ActivityEvent.id.desc()).limit(5000).all())
+    finally:
+        db.close()
+    counts = {k: 0 for k in DIGEST_GROUPS}
+    attention = []
+    for rid, kind, summary, ref in rows:
+        for group, (want, prefix) in DIGEST_GROUPS.items():
+            if kind == want and (prefix is None or (summary or "").startswith(prefix)):
+                counts[group] += 1
+        if kind in ATTENTION_KINDS and len(attention) < attention_limit:
+            attention.append({"id": rid, "kind": kind, "summary": summary, "ref_id": ref})
+    return {"since_id": int(since_id), "latest_id": latest_id, "events": len(rows),
+            "counts": counts, "attention": attention}

@@ -387,3 +387,29 @@ export function evalCaseForm(c = {}) {
         <button type="button" class="memory-toolbar-btn active" data-act="ev-save">${editing ? 'Save' : 'Add case'}</button></div>
     </form>`;
 }
+
+// Proposals tab: "while you were away" digest of the activity log.
+export const SEEN_KEY = 'odysseus-fork-seen-activity';
+
+export function digestBanner(d) {
+  if (!d || !d.since_id || !d.events) return '';
+  const c = d.counts || {};
+  const parts = [];
+  const add = (n, one, many) => { if (n) parts.push(`${n} ${n === 1 ? one : many}`); };
+  add(c.drafted, 'research proposal drafted', 'research proposals drafted');
+  add(c.merged, 'item merged', 'items merged');
+  add(c.failed, 'item failed', 'items failed');
+  add(c.promoted, 'instruction rewrite went live', 'instruction rewrites went live');
+  add(c.rewrite_candidates, 'rewrite candidate to review', 'rewrite candidates to review');
+  if (d.ready_to_merge) parts.push(`${d.ready_to_merge} commit${d.ready_to_merge === 1 ? '' : 's'} ready to merge (Queue tab)`);
+  const attention = (d.attention || []).map(a => `<li class="si-bad">${esc(a.summary)}</li>`).join('');
+  if (!parts.length && !attention) return '';
+  return `
+    <div class="si-digest si-card">
+      <div class="si-row si-row-baseline"><strong>While you were away</strong>
+        <span class="si-muted">${d.events} event${d.events === 1 ? '' : 's'}</span><span class="si-spacer"></span>
+        <button type="button" class="memory-toolbar-btn" data-act="digest-seen" data-id="${esc(String(d.latest_id))}">Got it</button></div>
+      ${parts.length ? `<div>${esc(parts.join(' · '))}</div>` : ''}
+      ${attention ? `<ul class="si-list">${attention}</ul>` : ''}
+    </div>`;
+}

@@ -250,6 +250,17 @@ def setup_selfimprove_routes() -> APIRouter:
         except bgmodel.BgModelError as exc:
             raise HTTPException(400, str(exc))
 
+    @router.get("/activity/digest")
+    async def activity_digest(since_id: int = 0):
+        from src.selfimprove import integration
+        out = activity.digest(since_id)
+        try:
+            st = await asyncio.to_thread(integration.status)
+            out["ready_to_merge"] = len(st.get("commits") or []) if st.get("available") else 0
+        except Exception:
+            out["ready_to_merge"] = 0
+        return out
+
     @router.get("/activity")
     async def get_activity(limit: int = 100, kind: Optional[str] = None,
                            before_id: Optional[int] = None):

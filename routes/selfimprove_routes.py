@@ -26,7 +26,7 @@ from src.selfimprove.models import ensure_tables
 from src.selfimprove import activity
 from src.selfimprove.feedback import FeedbackError, get_feedback_store
 from src.selfimprove.proposals import EFFORTS, KINDS, ProposalError, get_proposal_store
-from src.selfimprove.service import evaluate_version, run_rewrite
+from src.selfimprove.service import evaluate_version, run_research, run_rewrite
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +88,10 @@ class ProposalPatch(BaseModel):
     kind: Optional[str] = Field(None, pattern="^(skill|mcp|config|core)$")
 
 
+class ResearchRequest(BaseModel):
+    focus: Optional[str] = Field(default=None, max_length=300)
+
+
 class ReorderRequest(BaseModel):
     ids: list = Field(default_factory=list, max_length=500)
 
@@ -110,6 +114,7 @@ _running_evals: Dict[str, asyncio.Task] = {}
 
 
 _rewrite_task: Optional[asyncio.Task] = None
+_research_task: Optional[asyncio.Task] = None
 
 
 def setup_selfimprove_routes() -> APIRouter:
@@ -247,11 +252,30 @@ def setup_selfimprove_routes() -> APIRouter:
         try:
             return fn(*args, **kwargs)
         except ProposalError as exc:
-            raise HTTPException(409, str(exc))
+            raise HTTPException(exc.status_code, str(exc))
 
     @router.get("/proposals")
     async def list_proposals(status: Optional[str] = None):
-        return {"proposals": pstore.list(status), "kinds": list(KINDS), "efforts": list(EFFORTS)}
+        return {"proposals": pstore.list(status), "kinds": list(KINDS), "efforts": list(EFFORTS),
+                "research_running": bool(_research_task and not _research_task.done())}
+
+    @router.post("/research/run")
+    async def start_research(req: Optional[ResearchRequest] = None):
+        global _research_task
+        if _research_task and not _research_task.done():
+            return {"status": "running"}
+        focus = (req.focus if req else None) or None
+
+        async def _run():
+            try:
+                result = await run_research(focus=focus)
+                logger.info("Manual research cycle: %s", result.get("status"))
+            except Exception:
+                logger.exception("Manual research cycle failed")
+                activity.log("research.error", "Research cycle crashed; see server log")
+
+        _research_task = asyncio.create_task(_run())
+        return {"status": "started"}
 
     @router.post("/proposals")
     async def create_proposal(req: ProposalRequest):

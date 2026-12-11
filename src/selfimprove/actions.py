@@ -14,6 +14,11 @@ ACTION_INFO = {
         "Self-Improve: review new thumbs up/down feedback, draft a revised instruction "
         "layer, run the eval harness, and promote it only if it passes (never when pinned)."
     ),
+    "selfimprove_research": (
+        "Self-Improve: read-only web research for tools, skills and MCP servers the app could "
+        "add; drafts up to 3 proposals into Suggestions. Nothing runs until you approve one. "
+        "Optional kwarg: focus."
+    ),
 }
 
 
@@ -30,7 +35,21 @@ async def action_selfimprove_rewrite(owner: str = "", **kwargs) -> Tuple[str, bo
     return f"Rewrite cycle: {status}. {result['message']}", ok
 
 
-ACTIONS = {"selfimprove_rewrite": action_selfimprove_rewrite}
+async def action_selfimprove_research(owner: str = "", **kwargs) -> Tuple[str, bool]:
+    from src.builtin_actions import TaskNoop
+    from src.selfimprove.service import run_research
+
+    result = await run_research(owner or None, focus=kwargs.get("focus"),
+                                model=kwargs.get("model"), endpoint_url=kwargs.get("endpoint_url"))
+    if result["status"] == "nothing_new":
+        raise TaskNoop(result["message"])
+    return f"Research: {result['message']}", result["status"] == "created"
+
+
+ACTIONS = {
+    "selfimprove_rewrite": action_selfimprove_rewrite,
+    "selfimprove_research": action_selfimprove_research,
+}
 
 
 def register(actions: dict, info: dict) -> None:

@@ -35,3 +35,15 @@ async def run_rewrite(owner: Optional[str] = None, *, min_items: Optional[int] =
     kwargs = {} if min_items is None else {"min_items": min_items}
     result = await rewrite_mod.run_cycle(complete, _evaluate, **kwargs)
     return result.as_dict()
+
+
+async def run_research(owner: Optional[str] = None, *, focus: Optional[str] = None,
+                       model: Optional[str] = None, endpoint_url: Optional[str] = None,
+                       search=None) -> Dict[str, Any]:
+    from src.selfimprove import research as research_mod
+
+    complete = rewrite_mod.model_complete(owner, max_tokens=3000,
+                                          override_model=model, override_url=endpoint_url)
+    result = await research_mod.run_research(complete, search or research_mod.web_search(),
+                                             focus=focus)
+    return result.as_dict()

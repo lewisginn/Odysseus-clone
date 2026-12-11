@@ -82,7 +82,7 @@ const HARNESS = process.argv[2];
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ratings: state.ratings || {} }) });
     }
     if (url.pathname === '/api/selfimprove/proposals' && req.method() === 'GET') {
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ proposals: state.proposals || [], kinds: ['skill','mcp','config','core'] }) });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ proposals: state.proposals || [], kinds: ['skill','mcp','config','core'], research_running: !!state.researchRunning }) });
     }
     if (url.pathname === '/api/selfimprove/queue' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.queue || { paused: false, items: [], history: [] }) });
@@ -324,3 +324,22 @@ def test_queue_reorder_hold_and_pause():
     assert body("/api/selfimprove/queue/reorder") == [{"ids": ["a", "c", "b"]}]
     assert body("/api/selfimprove/queue/a/hold") == [{"held": True}]
     assert body("/api/selfimprove/queue/pause") == [{"paused": True}]
+
+
+def test_research_now_sends_focus_and_shows_running():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.waitForSelector('[data-act="p-research"]');
+    await page.fill('#si-research-focus', 'FPGA <tools>');
+    state.researchRunning = true;
+    await page.click('[data-act="p-research"]');
+    await page.waitForSelector('[data-act="p-research"][disabled]', { timeout: 3000 });
+    result.label = await page.textContent('[data-act="p-research"]');
+    result.focusKept = await page.inputValue('#si-research-focus');
+    """)
+    posts = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/selfimprove/research/run"]
+    assert posts == [{"focus": "FPGA <tools>"}]
+    assert out["label"].strip() == "Researching…"
+    assert out["focusKept"] == "FPGA <tools>"

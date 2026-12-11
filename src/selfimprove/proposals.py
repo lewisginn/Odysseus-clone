@@ -48,7 +48,17 @@ PROTECTED = (
 
 
 class ProposalError(ValueError):
-    pass
+    """Invalid input (HTTP 400). Subclasses mark not-found and state conflicts."""
+    status_code = 400
+
+
+class ProposalNotFound(ProposalError):
+    status_code = 404
+
+
+class ProposalConflict(ProposalError):
+    """The request is valid but the proposal's current state forbids it."""
+    status_code = 409
 
 
 def normalize_path(raw: str) -> str:
@@ -110,7 +120,7 @@ class ProposalStore:
     def _get(self, db, pid: str) -> Proposal:
         p = db.get(Proposal, pid)
         if p is None:
-            raise ProposalError(f"Unknown proposal {pid}")
+            raise ProposalNotFound(f"Unknown proposal {pid}")
         return p
 
     # -- settings --------------------------------------------------------
@@ -191,7 +201,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status not in EDITABLE:
-                raise ProposalError(f"cannot edit a {p.status} proposal")
+                raise ProposalConflict(f"cannot edit a {p.status} proposal")
             kind = fields.get("kind", p.kind)
             files = fields.get("files", json.loads(p.files_json or "[]"))
             files = check_files(kind, list(files))
@@ -227,7 +237,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status != "pending":
-                raise ProposalError(f"only pending proposals can be approved (status: {p.status})")
+                raise ProposalConflict(f"only pending proposals can be approved (status: {p.status})")
             if not p.plan.strip():
                 raise ProposalError("a proposal needs a plan before it can be approved")
             files = json.loads(p.files_json or "[]")
@@ -254,7 +264,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status in ("running", "done"):
-                raise ProposalError(f"cannot reject a {p.status} proposal")
+                raise ProposalConflict(f"cannot reject a {p.status} proposal")
             p.status = "rejected"
             p.queue_position = None
             p.approved_hash = None
@@ -271,7 +281,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status != "failed":
-                raise ProposalError("only failed proposals can be retried")
+                raise ProposalConflict("only failed proposals can be retried")
             p.status = "pending"
             p.queue_position = None
             p.approved_hash = None
@@ -285,7 +295,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status == "running":
-                raise ProposalError("cannot delete a running proposal")
+                raise ProposalConflict("cannot delete a running proposal")
             db.delete(p)
             db.commit()
         finally:
@@ -321,7 +331,7 @@ class ProposalStore:
         try:
             p = self._get(db, pid)
             if p.status != "approved":
-                raise ProposalError("only queued items can be held")
+                raise ProposalConflict("only queued items can be held")
             p.held = bool(held)
             db.commit()
             return _dict(p)
@@ -355,9 +365,9 @@ class ProposalStore:
             p = self._get(db, pid)
             files = json.loads(p.files_json or "[]")
             if p.status != "approved" or not p.approved_hash:
-                raise ProposalError("item is no longer approved")
+                raise ProposalConflict("item is no longer approved")
             if approval_hash(p.title, p.plan, files, p.kind) != p.approved_hash:
-                raise ProposalError("item changed after approval")
+                raise ProposalConflict("item changed after approval")
             check_files(p.kind, files)
             return _dict(p)
         finally:

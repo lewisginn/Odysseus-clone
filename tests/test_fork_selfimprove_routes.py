@@ -1,0 +1,111 @@
+"""Fork: HTTP-level checks for /api/selfimprove (guards, research, proposals, queue)."""
+
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from core.middleware import INTERNAL_TOOL_HEADER, INTERNAL_TOOL_TOKEN
+from src.selfimprove import activity, feedback, instructions, proposals
+from src.selfimprove.models import ensure_tables
+
+SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+
+
+@pytest.fixture
+def env(monkeypatch):
+    import routes.selfimprove_routes as R
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                           poolclass=StaticPool)
+    ensure_tables(engine)
+    factory = sessionmaker(bind=engine, autoflush=False)
+    activity.set_session_factory(factory)
+    monkeypatch.setattr(proposals, "_store", proposals.ProposalStore(factory))
+    monkeypatch.setattr(instructions, "_store", instructions.InstructionStore(factory))
+    monkeypatch.setattr(feedback, "_store", feedback.FeedbackStore(factory))
+    monkeypatch.setattr(R, "ensure_tables", lambda *a, **k: None)
+    admin = {"ok": True}
+
+    def fake_require_admin(request):
+        if not admin["ok"]:
+            from fastapi import HTTPException
+            raise HTTPException(403, "Admin only")
+
+    monkeypatch.setattr(R, "require_admin", fake_require_admin)
+    calls = []
+
+    async def fake_research(**kwargs):
+        calls.append(kwargs)
+        proposals._store.create(title="From research", plan="1. x", files=[SKILL],
+                                kind="skill", source="research")
+        return {"status": "created", "message": "1 new"}
+
+    monkeypatch.setattr(R, "run_research", fake_research)
+    monkeypatch.setattr(R, "_research_task", None)
+    app = FastAPI()
+    app.include_router(R.setup_selfimprove_routes())
+    with TestClient(app) as client:
+        yield client, admin, calls
+    from core.database import SessionLocal
+    activity.set_session_factory(SessionLocal)
+
+
+def test_agent_loopback_is_refused_even_for_admin(env):
+    client, _, _ = env
+    r = client.get("/api/selfimprove/proposals", headers={INTERNAL_TOOL_HEADER: INTERNAL_TOOL_TOKEN})
+    assert r.status_code == 403 and "agent tools" in r.json()["detail"]
+    r = client.post("/api/selfimprove/research/run", headers={INTERNAL_TOOL_HEADER: INTERNAL_TOOL_TOKEN})
+    assert r.status_code == 403
+
+
+def test_non_admin_refused(env):
+    client, admin, _ = env
+    admin["ok"] = False
+    for method, path in [("get", "/api/selfimprove/queue"), ("post", "/api/selfimprove/research/run"),
+                         ("post", "/api/selfimprove/queue/pause")]:
+        assert getattr(client, method)(path).status_code in (403, 422)
+
+
+def test_research_run_with_focus(env):
+    client, _, calls = env
+    r = client.post("/api/selfimprove/research/run", json={"focus": "FPGA tools"})
+    assert r.json()["status"] in ("started", "running")
+    for _ in range(50):
+        if calls:
+            break
+        time.sleep(0.02)
+    assert calls == [{"focus": "FPGA tools"}]
+    for _ in range(50):
+        data = client.get("/api/selfimprove/proposals").json()
+        if not data["research_running"]:
+            break
+        time.sleep(0.02)
+    assert [p["title"] for p in data["proposals"]] == ["From research"]
+    assert client.post("/api/selfimprove/research/run", json={"focus": "x" * 301}).status_code == 422
+
+
+def test_proposal_lifecycle_over_http(env):
+    client, _, _ = env
+    r = client.post("/api/selfimprove/proposals", json={
+        "title": "Lint skill", "plan": "1. write", "files": [SKILL], "kind": "skill", "effort": "S"})
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    bad = client.post("/api/selfimprove/proposals", json={
+        "title": "x", "plan": "y", "files": ["core/auth.py"], "kind": "core"})
+    assert bad.status_code == 400 and "protected" in bad.json()["detail"]
+    assert client.get("/api/selfimprove/proposals/nope").status_code == 404
+    assert client.post(f"/api/selfimprove/proposals/{pid}/approve").status_code == 200
+    again = client.post(f"/api/selfimprove/proposals/{pid}/approve")
+    assert again.status_code == 409
+    q = client.get("/api/selfimprove/queue").json()
+    assert [i["id"] for i in q["items"]] == [pid] and q["paused"] is False
+    assert client.post("/api/selfimprove/queue/pause", json={"paused": True}).status_code == 200
+    assert client.get("/api/selfimprove/queue").json()["paused"] is True
+    r = client.patch(f"/api/selfimprove/proposals/{pid}", json={"plan": "1. changed"})
+    assert r.json()["status"] == "pending"          # editing un-approves
+    assert client.get("/api/selfimprove/queue").json()["items"] == []

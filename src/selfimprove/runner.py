@@ -911,6 +911,9 @@ def _restore_written(wt: Path, written: Dict[str, str]) -> List[str]:
             actual = None
         if actual != expected:
             changed.append(path)
+            if wt.resolve() not in target.parent.resolve().parents and \
+                    target.parent.resolve() != wt.resolve():
+                continue   # a parent was swapped for a link out of the worktree: never write through it
             if target.is_symlink() or target.is_dir():
                 if target.is_dir() and not target.is_symlink():
                     shutil.rmtree(target, ignore_errors=True)

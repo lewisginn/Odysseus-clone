@@ -729,3 +729,15 @@ def test_snapshot_file_removed_after_a_normal_run(repo, tmp_path, store):
     pid = approved(store)
     run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store, cfg=cfg))
     assert RN.load_git_control(cfg) is None
+
+
+def test_restore_never_writes_through_a_swapped_parent(tmp_path):
+    wt = tmp_path / "wt"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (wt / "resources/fork_skills/dev").mkdir(parents=True)
+    # a gate replaced the skill's folder with a link to somewhere else
+    (wt / "resources/fork_skills/dev/x").symlink_to(outside, target_is_directory=True)
+    changed = RN._restore_written(wt, {"resources/fork_skills/dev/x/SKILL.md": "content"})
+    assert changed == ["resources/fork_skills/dev/x/SKILL.md"]
+    assert not (outside / "SKILL.md").exists()

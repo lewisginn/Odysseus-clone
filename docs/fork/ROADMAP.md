@@ -32,16 +32,15 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 
 **Test.** Table-driven `strip_fences` cases taken from real 14B outputs gathered in step 0.
 
-## 2. Real isolation for the gates
+## 2. Real isolation for the gates (Docker done)
 
-**Why.** See "Known limits" in `FORK_NOTES.md`. The tests gate runs model-written code as your user. The policy gate catches the obvious; it can't catch the obfuscated.
+Built: `ODYSSEUS_SELFIMPROVE_SANDBOX=docker` (`src/selfimprove/sandbox.py`). The tests and MCP gates run in a throwaway container: no network, no capabilities, read-only worktree, tmpfs `/tmp`, non-root, pids/CPU/memory caps, no host environment. Missing Docker or image fails the item rather than falling back. The image comes from `docker/selfimprove-sandbox/Dockerfile` via `scripts/selfimprove_build_sandbox.ps1`. Tested against real containers here (network blocked, writes to the worktree refused, host paths absent, a spinning process killed, an MCP server's socket call fails), using an offline image with bind-mounted Python since this environment can't pull images.
 
-**Approach.** An optional runner backend, picked by `ODYSSEUS_SELFIMPROVE_SANDBOX=docker|wsl|none`:
-- `docker`: run the syntax and tests gates in `python:3.13-slim` with the worktree mounted read-only (plus a tmpfs for caches) and `--network none`. Cap it with `--memory` and `--pids-limit`, and run it as a non-root user. Requirements are pre-installed into a cached image layer built from the pinned `requirements.txt`. It's built once, never by an item.
-- `wsl`: the same commands via `wsl.exe -e`, for machines without Docker Desktop.
-- `none`: today's behaviour, and the default until Docker is confirmed on the 4080 box.
+Also built: an `integrity` gate. Files must be unchanged after the gates run, which closes the hole where a test rewrote an approved file after the policy check (relevant in `none` mode).
 
-**Done when:** a deliberately malicious test (one that writes to `~` or opens a socket) fails inside the sandbox and leaves no trace on the host.
+Still open:
+- `wsl` backend for machines without Docker Desktop.
+- Build and run the real image on the 4080 box (`python:3.14.9-slim` base, same as upstream's image).
 
 ## 3. Behavioural evals for MCP and core items (MCP smoke test and acceptance checks done)
 

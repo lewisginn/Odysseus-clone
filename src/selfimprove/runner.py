@@ -45,7 +45,9 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from src.selfimprove import activity
+from src.selfimprove import sandbox as sandbox_mod
 from src.selfimprove.policy import check_change
+from src.selfimprove.sandbox import SandboxConfig
 from src.selfimprove.proposals import ProposalError, ProposalStore, get_proposal_store
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +96,7 @@ class RunnerConfig:
     extra_tests: List[str] = field(default_factory=list)
     max_file_bytes: int = 200_000
     python: str = sys.executable
+    sandbox: SandboxConfig = field(default_factory=SandboxConfig)
 
     @classmethod
     def from_env(cls, **over) -> "RunnerConfig":
@@ -105,6 +108,7 @@ class RunnerConfig:
             test_timeout=_env_float("ODYSSEUS_SELFIMPROVE_TEST_TIMEOUT", 900),
             memory_mb=int(_env_float("ODYSSEUS_SELFIMPROVE_MEMORY_MB", 4096)),
             extra_tests=os.getenv("ODYSSEUS_SELFIMPROVE_TESTS", "").split(),
+            sandbox=SandboxConfig.from_env(),
         )
         for k, v in over.items():
             setattr(cfg, k, v)
@@ -191,7 +195,12 @@ def _limits(cpu_seconds: float, memory_mb: int):
     return apply
 
 
-def run_limited(cmd: List[str], cwd: Path, timeout: float, memory_mb: int) -> subprocess.CompletedProcess:
+def run_limited(cmd: List[str], cwd: Path, timeout: float, memory_mb: int,
+                sandbox: Optional[SandboxConfig] = None,
+                host_python: Optional[str] = None) -> subprocess.CompletedProcess:
+    """Run a gate command: in the container sandbox if one is configured, else on the host."""
+    if sandbox is not None and sandbox.enabled:
+        return sandbox_mod.run(cmd, cwd, timeout, memory_mb, sandbox, host_python=host_python)
     try:
         return subprocess.run(cmd, cwd=str(cwd), env=sandbox_env(cwd), capture_output=True, text=True,
                               timeout=timeout, preexec_fn=_limits(timeout, memory_mb),
@@ -276,7 +285,7 @@ def tests_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig) -> Dict[st
     if not targets:
         return gate("tests", True, "no relevant existing tests for these files")
     cmd = [cfg.python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *targets]
-    proc = run_limited(cmd, wt, cfg.test_timeout, cfg.memory_mb)
+    proc = run_limited(cmd, wt, cfg.test_timeout, cfg.memory_mb, cfg.sandbox, cfg.python)
     detail = {"targets": targets, "exit": proc.returncode, "output": _tail(proc.stdout + proc.stderr)}
     return gate("tests", proc.returncode == 0, detail)
 
@@ -361,7 +370,7 @@ def mcp_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig, timeout: flo
     calls = json.dumps([tc.as_call() for tc in tool_checks])
     total = timeout + TOOL_CALL_TIMEOUT * len(tool_checks)
     proc = run_limited([cfg.python, "-c", _MCP_DRIVER, entry, str(total), calls, str(TOOL_CALL_TIMEOUT)],
-                       wt, total + 15, cfg.memory_mb)
+                       wt, total + 15, cfg.memory_mb, cfg.sandbox, cfg.python)
     if proc.returncode != 0:
         return gate("mcp", False, {"output": _tail(proc.stderr or proc.stdout)})
     try:
@@ -599,6 +608,9 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         result.update(branch=branch, base=base)
 
         async def _work():
+            unavailable = await asyncio.to_thread(sandbox_mod.check_available, cfg.sandbox)
+            if unavailable:
+                raise RunnerError(f"sandbox unavailable: {unavailable}")
             current = {f: ((wt / f).read_text(encoding="utf-8", errors="replace")
                            if (wt / f).is_file() else None) for f in proposal["files"]}
             written = await implement(proposal, current)

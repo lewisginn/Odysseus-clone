@@ -44,7 +44,9 @@ PROTECTED = (
     "src/tool_security.py", "src/prompt_security.py", "src/tools/system.py",
     "src/task_action_policy.py", ".github/", ".git/", "LICENSE", "ACKNOWLEDGMENTS.md",
     "requirements", "package.json", "package-lock.json", "pyproject.toml", "setup.py",
-    "Dockerfile", "docker-compose", ".env",
+    "Dockerfile", "docker-compose", "docker/", ".env",
+    # The sandbox recipe and its build scripts: the queue must not loosen its own box.
+    "scripts/selfimprove_",
     # The gates themselves: the fork's own tests and anything that configures pytest.
     "tests/test_fork_selfimprove_", "tests/selfimprove_", "pytest.ini", "setup.cfg", "tox.ini",
 )

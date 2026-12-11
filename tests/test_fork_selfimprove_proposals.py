@@ -42,6 +42,8 @@ def test_rejects_paths_outside_repo(path):
     ".github/workflows/ci.yml", "requirements.txt", "package.json", "LICENSE",
     "src/tools/system.py", ".env", "tests/conftest.py", "resources/skills/x/conftest.py",
     "tests/test_fork_selfimprove_policy.py", "pytest.ini",
+    "docker/selfimprove-sandbox/Dockerfile", "scripts/selfimprove_build_sandbox.ps1",
+    "src/selfimprove/sandbox.py",
 ])
 def test_protected_paths_blocked_even_for_core(path):
     with pytest.raises(P.ProposalError, match="protected"):

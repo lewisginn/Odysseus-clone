@@ -497,6 +497,17 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "Extra test files, space-separated and relative to the repo, that the queue's "
         "test gate always runs in addition to the ones it picks for each item.",
     ),
+    "ODYSSEUS_SELFIMPROVE_SANDBOX": (
+        "Model routing and providers", USER,
+        "Where the queue runs the gates that execute model-written code: none (on the "
+        "host, the default) or docker (throwaway containers with no network and a "
+        "read-only worktree; build the image with scripts/selfimprove_build_sandbox.ps1).",
+    ),
+    "ODYSSEUS_SELFIMPROVE_SANDBOX_IMAGE": (
+        "Model routing and providers", USER,
+        "Image for the docker sandbox. Defaults to odysseus-selfimprove-sandbox:latest, "
+        "which the build script creates.",
+    ),
     "ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE": (
         "Model routing and providers", USER,
         "Whether a feedback-driven instruction rewrite that passes the fork's evals "

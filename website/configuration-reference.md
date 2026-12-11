@@ -21,7 +21,7 @@ described as a switch that turns something off, the read rejects `0`, `false`,
 `no` and `off` and treats everything else as on. The `Default` column is the
 value the code falls back to when the variable is unset, quoted from the source.
 
-The source tree reads **130** `ODYSSEUS_*` variables: 94 an operator may want to set, and 36 that are internal - sentinels, fixture switches, capture hooks and development tooling. The internal ones are listed too, in their own section, so this page can be checked against the source mechanically.
+The source tree reads **132** `ODYSSEUS_*` variables: 96 an operator may want to set, and 36 that are internal - sentinels, fixture switches, capture hooks and development tooling. The internal ones are listed too, in their own section, so this page can be checked against the source mechanically.
 
 > This page is generated. Edit `scripts/generate_env_reference.py` and
 > re-run it; `tests/test_env_reference.py` enforces that the committed page
@@ -75,6 +75,8 @@ The source tree reads **130** `ODYSSEUS_*` variables: 94 an operator may want to
 | `ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE` | `'1'` | `src/selfimprove/rewrite.py` | Whether a feedback-driven instruction rewrite that passes the fork's evals goes live automatically. Defaults to on; 0 leaves it as a candidate for you to promote. A pinned instruction track always blocks automatic promotion. |
 | `ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT` | `1800` | `src/selfimprove/runner.py` | Wall-clock limit in seconds for one queued self-improvement item, from implementation through every gate. Defaults to 1800. |
 | `ODYSSEUS_SELFIMPROVE_MEMORY_MB` | `4096` | `src/selfimprove/runner.py` | Address-space limit in MB for gate subprocesses of queued items on Linux and macOS (Windows gets the time limit only). Defaults to 4096; 0 disables it. |
+| `ODYSSEUS_SELFIMPROVE_SANDBOX` | *unset* | `src/selfimprove/sandbox.py` | Where the queue runs the gates that execute model-written code: none (on the host, the default) or docker (throwaway containers with no network and a read-only worktree; build the image with scripts/selfimprove_build_sandbox.ps1). |
+| `ODYSSEUS_SELFIMPROVE_SANDBOX_IMAGE` | *unset* | `src/selfimprove/sandbox.py` | Image for the docker sandbox. Defaults to odysseus-selfimprove-sandbox:latest, which the build script creates. |
 | `ODYSSEUS_SELFIMPROVE_TARGET_BRANCH` | `''` | `src/selfimprove/runner.py` | Branch the fork's self-improvement queue fast-forwards when an approved item passes every gate. Defaults to selfimprove/integration, created from HEAD on first use. It must not be checked out anywhere; merging it into the branch you run stays a manual step. |
 | `ODYSSEUS_SELFIMPROVE_TESTS` | `''` | `src/selfimprove/runner.py` | Extra test files, space-separated and relative to the repo, that the queue's test gate always runs in addition to the ones it picks for each item. |
 | `ODYSSEUS_SELFIMPROVE_TEST_TIMEOUT` | `900` | `src/selfimprove/runner.py` | Time limit in seconds for the test gate of one queued item. Defaults to 900. |
@@ -278,7 +280,7 @@ reads three ways, because no single pattern covers the codebase:
   lines, so one read lives inside a string literal.
 
 The three passes are not redundancy. A line-based grep for a direct
-`os.environ.get("ODYSSEUS_...` call finds 93 of the 130 variables on this
+`os.environ.get("ODYSSEUS_...` call finds 95 of the 132 variables on this
 page. What it misses is reads through an env-reader helper, reads whose call
 spans more than one line, reads whose variable name is held in a module
 constant, and reads through a mapping passed in as an argument - which is the

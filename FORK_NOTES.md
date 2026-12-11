@@ -236,6 +236,10 @@ The full upstream suite shows the same failure set on this branch as on clean `m
 
 The whole pipeline (proposal → approve → queue run → policy, syntax, tests, evals → merge) was also exercised against the live app with a stub model server. That run is how the `resources/fork_skills/` split was found: upstream pins its bundled skill list.
 
+A second live run queued two items against the same skill: one creating it, one editing it, with the stub model wrapping the edit in chatter and a code fence the way local models do. Both passed every gate and landed on the integration branch. That run followed the fix for a parsing bug that failed every item editing an existing file.
+
+`tests/test_fork_selfimprove_sandbox.py` runs real Docker containers when Docker is usable (skipped otherwise): network blocked, worktree read-only, host paths absent, a runaway process killed, an MCP server sandboxed, and the core smoke boot inside the container.
+
 ## Local model runtime notes (milestone 1)
 
 - Ollama `/v1` ignores `num_ctx`, so `OLLAMA_CONTEXT_LENGTH` on the Ollama side decides the window. The native `/api` path sends the discovered window, capped by `ODYSSEUS_OLLAMA_NUM_CTX`.

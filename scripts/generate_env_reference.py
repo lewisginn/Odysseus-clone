@@ -454,6 +454,16 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "sent to Ollama and the window prompts are budgeted against. Set it to "
         "match OLLAMA_CONTEXT_LENGTH. 0 (default) disables it.",
     ),
+    "ODYSSEUS_BG_ENDPOINT": (
+        "Model routing and providers", USER,
+        "Endpoint URL for the fork's background self-improvement worker (evals, "
+        "research). Unset uses the shared background-task model chain.",
+    ),
+    "ODYSSEUS_BG_MODEL": (
+        "Model routing and providers", USER,
+        "Model id for the fork's background self-improvement worker. Unset uses "
+        "the shared background-task model chain.",
+    ),
     "ODYSSEUS_FIRST_TOKEN_TIMEOUT": (
         "Model routing and providers", USER,
         "Seconds to wait for the first streamed token from a local endpoint before "

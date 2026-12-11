@@ -655,6 +655,9 @@ def extract_preset(chat_handler, preset_id) -> PresetInfo:
     temperature, max_tokens, system_prompt, char_name, persona_memory, persona_memory_schema = (
         chat_handler.validate_and_extract_preset(preset_id)
     )
+    # Fork: prepend the live self-improving instruction layer (FORK_NOTES.md).
+    from src.selfimprove.instructions import apply_live_instructions
+    system_prompt = apply_live_instructions(system_prompt)
     return PresetInfo(
         temperature=temperature,
         max_tokens=max_tokens,

@@ -930,6 +930,10 @@ app.include_router(setup_contacts_routes())
 from companion import setup_companion_routes
 app.include_router(setup_companion_routes())
 
+# Fork: self-improvement (instruction versioning, evals). See FORK_NOTES.md.
+from routes.selfimprove_routes import setup_selfimprove_routes
+app.include_router(setup_selfimprove_routes())
+
 # ========= ROUTES (kept in app.py) =========
 
 @app.get("/")

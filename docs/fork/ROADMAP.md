@@ -82,7 +82,10 @@ The hooks already exist (Settings → Background model, `ODYSSEUS_BG_*`). Remain
 - Prefer the second machine for research and evals. Keep queue implementation on the 4080's larger model, through a per-job model override (`research`, `evals`, `implement`). Use a small table in Settings instead of one model for everything.
 - Document `OLLAMA_HOST=0.0.0.0`, the Windows firewall rule for 11434, and the LAN-only binding.
 
-## 7. Theming to match Lewis's example GUIs
+## 7. Theming to match Lewis's example GUIs (token layer done)
+
+Built: `static/css/selfimprove.css` holds every size, radius and font of the Self-Improve UI as `--ui-*` tokens. The JS only emits classes. Still open: theme presets that set those tokens, and bringing upstream components onto them.
+
 
 **Why.** Lewis will supply reference GUIs. Upstream's theme system already centralises colours in `static/css/00-tokens.css` and presets in `static/js/theme.js`.
 

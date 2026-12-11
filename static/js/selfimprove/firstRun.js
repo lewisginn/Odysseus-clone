@@ -27,21 +27,15 @@ function showCard() {
   card.id = CARD_ID;
   card.setAttribute('role', 'dialog');
   card.setAttribute('aria-label', 'Connect a model');
-  card.style.cssText = [
-    'position:fixed', 'left:50%', 'top:18%', 'transform:translateX(-50%)',
-    'z-index:1000', 'width:min(520px,92vw)', 'background:var(--panel)', 'color:var(--fg)',
-    'border:1px solid var(--border)', 'border-radius:8px', 'padding:14px 16px',
-    "font-family:var(--font-family, 'Fira Code', monospace)", 'display:grid', 'gap:10px',
-    'box-shadow:0 8px 30px rgba(0,0,0,.35)',
-  ].join(';');
+  card.className = 'si-connect-card';
   card.innerHTML = `
     <div style="display:flex;align-items:center;gap:8px">
       <strong>Connect a model to get started</strong>
-      <span style="flex:1"></span>
+      <span class="si-spacer"></span>
       <button class="close-btn" data-act="dismiss" aria-label="Dismiss">✖</button>
     </div>
     <div>No model is connected. Odysseus does not pick one for you: use any local server or API provider.</div>
-    <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px">
+    <div class="si-card">
       <div style="font-weight:600;margin-bottom:4px">Ollama (local)</div>
       <div>Start Ollama, then add this endpoint:</div>
       <pre style="margin:4px 0 0"><code>http://localhost:11434/v1</code></pre>
@@ -50,7 +44,7 @@ function showCard() {
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="memory-toolbar-btn active" data-act="setup">Open setup guide</button>
       <button class="memory-toolbar-btn" data-act="settings">Settings → Add Models</button>
-      <span style="flex:1"></span>
+      <span class="si-spacer"></span>
       <button class="memory-toolbar-btn" data-act="never">Don't show again</button>
     </div>`;
   card.addEventListener('click', (e) => {

@@ -8,14 +8,14 @@ export function esc(s) {
 }
 
 export function evalBadge(ev) {
-  if (!ev) return '<span style="opacity:.6">not evaluated</span>';
+  if (!ev) return '<span class="si-faint">not evaluated</span>';
   const s = ev.summary || {};
   const color = ev.passed ? 'var(--green)' : 'var(--red)';
   const detail = ev.passed
     ? `${s.cases ?? 0} cases, ${s.candidate_failed_checks ?? 0} failed checks`
     : (ev.reasons || []).join('; ');
   return `<span style="color:${color}">${ev.passed ? 'eval passed' : 'eval failed'}</span>`
-    + `<span style="opacity:.7"> · ${esc(detail)}</span>`;
+    + `<span class="si-muted"> · ${esc(detail)}</span>`;
 }
 
 // Which action buttons a version row offers. Kept pure so the promotion rules
@@ -42,19 +42,19 @@ export function versionRow(v, running = false, diffOpen = false) {
   const when = v.created_at ? new Date(v.created_at + 'Z').toLocaleString() : '';
   const buttons = versionActions(v, running).map(a =>
     `<button class="memory-toolbar-btn${ACTION_CLASS[a] || ''}" data-act="${a}" data-id="${esc(v.id)}">${ACTION_LABELS[a]}</button>`);
-  if (running && v.status === 'candidate') buttons.splice(1, 0, '<span style="opacity:.7">evaluating…</span>');
+  if (running && v.status === 'candidate') buttons.splice(1, 0, '<span class="si-muted">evaluating…</span>');
   const statusColor = v.is_live ? 'var(--green)' : (v.status === 'rejected' ? 'var(--red)' : 'var(--fg)');
   return `
-    <div class="si-version" data-version="${esc(v.id)}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+    <div class="si-version si-card" data-version="${esc(v.id)}">
+      <div class="si-row-baseline">
         <strong>v${Number(v.number) || 0}</strong>
         <span style="color:${statusColor}">${v.is_live ? 'live' : esc(v.status)}</span>
-        <span style="opacity:.7">${esc(v.source)} · ${esc(when)}</span>
-        <span style="flex:1"></span>${buttons.join('')}
+        <span class="si-muted">${esc(v.source)} · ${esc(when)}</span>
+        <span class="si-spacer"></span>${buttons.join('')}
       </div>
       ${v.rationale ? `<div style="opacity:.85">${esc(v.rationale)}</div>` : ''}
       ${v.status === 'candidate' || v.eval ? `<div>${evalBadge(v.eval)}</div>` : ''}
-      <pre data-diff="${esc(v.id)}" style="display:${diffOpen ? 'block' : 'none'};margin:0;max-height:240px;overflow:auto;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px;white-space:pre-wrap">${esc(v.diff || '(no change)')}</pre>
+      <pre data-diff="${esc(v.id)}" class="si-pre si-pre-diff" style="display:${diffOpen ? 'block' : 'none'}">${esc(v.diff || '(no change)')}</pre>
     </div>`;
 }
 
@@ -132,43 +132,42 @@ export function proposalCard(p, expanded = false) {
     + (p.result.ok ? `Merged${p.result.commit ? ` as <code>${esc(String(p.result.commit).slice(0, 10))}</code>` : ''}`
       : `Failed: ${esc(p.result.reason || p.result.summary || '')}`) + '</div>' : '';
   return `
-    <div class="si-proposal" data-proposal="${esc(p.id)}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+    <div class="si-proposal si-card" data-proposal="${esc(p.id)}">
+      <div class="si-row-baseline">
         <strong>${esc(p.title)}</strong>
         <span style="color:${STATUS_COLOR[p.status] || 'var(--fg)'}">${esc(p.status)}</span>
-        <span style="opacity:.7">${esc(p.kind)} · effort ${esc(p.effort)} · ${esc(p.source)}</span>
-        <span style="flex:1"></span>
+        <span class="si-muted">${esc(p.kind)} · effort ${esc(p.effort)} · ${esc(p.source)}</span>
+        <span class="si-spacer"></span>
         <button class="memory-toolbar-btn" data-act="p-toggle" data-id="${esc(p.id)}">${expanded ? 'Hide plan' : 'Plan'}</button>
         ${buttons}
       </div>
-      ${p.summary ? `<div style="opacity:.9;white-space:pre-wrap">${esc(p.summary)}</div>` : ''}
+      ${p.summary ? `<div class="si-prewrap">${esc(p.summary)}</div>` : ''}
       ${result}
       <div class="si-proposal-detail" style="display:${expanded ? 'flex' : 'none'};flex-direction:column;gap:6px">
-        <div><strong>Plan</strong><pre style="margin:2px 0 0;white-space:pre-wrap;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(p.plan || '(none)')}</pre></div>
-        <div><strong>Files</strong><ul style="margin:2px 0 0 1em;padding:0">${(p.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('') || '<li>(none)</li>'}</ul></div>
-        ${p.risks ? `<div><strong>Risks</strong><div style="white-space:pre-wrap">${esc(p.risks)}</div></div>` : ''}
-        ${sources ? `<div><strong>Sources</strong><ul style="margin:2px 0 0 1em;padding:0">${sources}</ul></div>` : ''}
+        <div><strong>Plan</strong><pre class="si-pre">${esc(p.plan || '(none)')}</pre></div>
+        <div><strong>Files</strong><ul class="si-list">${(p.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('') || '<li>(none)</li>'}</ul></div>
+        ${p.risks ? `<div><strong>Risks</strong><div class="si-prewrap">${esc(p.risks)}</div></div>` : ''}
+        ${sources ? `<div><strong>Sources</strong><ul class="si-list">${sources}</ul></div>` : ''}
         ${p.branch ? `<div style="opacity:.8">Branch: <code>${esc(p.branch)}</code></div>` : ''}
         ${gateList(p.result)}
       </div>
     </div>`;
 }
 
-const FIELD_STYLE = 'width:100%;box-sizing:border-box;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font:inherit';
 
 export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core']) {
   const opt = (vals, cur) => vals.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
   return `
-    <form class="si-proposal-form" data-id="${esc(p.id || '')}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:grid;gap:6px">
-      <input name="title" placeholder="Title" maxlength="200" value="${esc(p.title || '')}" style="${FIELD_STYLE}">
-      <textarea name="summary" rows="2" placeholder="What it does and why" style="${FIELD_STYLE}">${esc(p.summary || '')}</textarea>
-      <textarea name="plan" rows="6" placeholder="Implementation plan" style="${FIELD_STYLE}">${esc(p.plan || '')}</textarea>
-      <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/fork_skills/dev/my-skill/SKILL.md)" style="${FIELD_STYLE}">${esc((p.files || []).join('\n'))}</textarea>
-      <textarea name="risks" rows="2" placeholder="Risks" style="${FIELD_STYLE}">${esc(p.risks || '')}</textarea>
-      <div style="display:flex;gap:8px;align-items:center">
-        <label>Kind <select name="kind" style="${FIELD_STYLE};width:auto">${opt(kinds, p.kind || 'skill')}</select></label>
-        <label>Effort <select name="effort" style="${FIELD_STYLE};width:auto">${opt(['S', 'M', 'L'], p.effort || 'M')}</select></label>
-        <span style="flex:1"></span>
+    <form class="si-proposal-form si-card si-card-grid" data-id="${esc(p.id || '')}">
+      <input name="title" placeholder="Title" maxlength="200" value="${esc(p.title || '')}" class="si-field">
+      <textarea name="summary" rows="2" placeholder="What it does and why" class="si-field">${esc(p.summary || '')}</textarea>
+      <textarea name="plan" rows="6" placeholder="Implementation plan" class="si-field">${esc(p.plan || '')}</textarea>
+      <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/fork_skills/dev/my-skill/SKILL.md)" class="si-field">${esc((p.files || []).join('\n'))}</textarea>
+      <textarea name="risks" rows="2" placeholder="Risks" class="si-field">${esc(p.risks || '')}</textarea>
+      <div class="si-row">
+        <label>Kind <select name="kind" class="si-field" style="width:auto">${opt(kinds, p.kind || 'skill')}</select></label>
+        <label>Effort <select name="effort" class="si-field" style="width:auto">${opt(['S', 'M', 'L'], p.effort || 'M')}</select></label>
+        <span class="si-spacer"></span>
         <button type="button" class="memory-toolbar-btn" data-act="p-cancel">Cancel</button>
         <button type="button" class="memory-toolbar-btn active" data-act="p-save" data-id="${esc(p.id || '')}">${p.id ? 'Save' : 'Create'}</button>
       </div>
@@ -179,9 +178,9 @@ export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core'])
 export function queueRow(p, index, total) {
   const running = p.status === 'running';
   return `
-    <div class="si-queue-item" data-proposal="${esc(p.id)}" style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:flex;gap:8px;align-items:center">
+    <div class="si-queue-item si-card si-card-row" data-proposal="${esc(p.id)}">
       <span style="opacity:.6;width:2em">${index + 1}.</span>
-      <strong style="flex:1">${esc(p.title)}</strong>
+      <strong class="si-spacer">${esc(p.title)}</strong>
       <span style="color:${running ? 'var(--warn)' : (p.held ? 'var(--red)' : 'var(--fg)')}">${running ? 'running' : (p.held ? 'held' : 'queued')}</span>
       ${running ? '' : `
         <button class="memory-toolbar-btn" data-act="q-up" data-id="${esc(p.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">Up</button>
@@ -205,11 +204,11 @@ export function gateList(result) {
   if (!gates.length) return '';
   const detail = d => {
     if (d == null || d === '' || d === 'ok') return '';
-    if (Array.isArray(d)) return `<ul style="margin:2px 0 0 1em;padding:0">${d.map(x => `<li style="white-space:pre-wrap">${esc(x)}</li>`).join('')}</ul>`;
+    if (Array.isArray(d)) return `<ul class="si-list">${d.map(x => `<li class="si-prewrap">${esc(x)}</li>`).join('')}</ul>`;
     if (typeof d === 'object') {
       const head = d.targets ? `<div style="opacity:.8">${esc(d.targets.length)} test file(s)</div>` : '';
       const body = d.output || (d.reasons && d.reasons.join('\n')) || d.summary;
-      return head + (body ? `<pre style="margin:2px 0 0;white-space:pre-wrap;max-height:12em;overflow:auto;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(typeof body === 'string' ? body : JSON.stringify(body))}</pre>` : '');
+      return head + (body ? `<pre class="si-pre si-pre-scroll">${esc(typeof body === 'string' ? body : JSON.stringify(body))}</pre>` : '');
     }
     return `<div style="opacity:.8">${esc(d)}</div>`;
   };
@@ -250,7 +249,7 @@ export function automationRow(a, t) {
        <button class="memory-toolbar-btn" data-act="auto-remove" data-id="${esc(t.id)}">Remove</button>`
     : `<button class="memory-toolbar-btn" data-act="auto-add" data-id="${esc(a.action)}" title="Schedule ${esc(a.describe)}">Schedule ${esc(a.describe)}</button>`;
   return `
-    <div class="si-automation" data-action="${esc(a.action)}" style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="si-automation si-card si-card-row" data-action="${esc(a.action)}">
       <div style="flex:1;min-width:220px"><strong>${esc(a.label)}</strong><div style="opacity:.75">${esc(a.note)}</div></div>
       <span class="si-automation-state" style="opacity:.85">${esc(scheduleText(t))}</span>
       ${btns}
@@ -263,18 +262,18 @@ export function integrationPanel(st, diff = null) {
   if (!st || !st.available || !st.exists || !(st.commits || []).length) return '';
   const commits = st.commits.map(c =>
     `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject)}</li>`).join('');
-  const reason = st.can_merge ? '' : `<div style="color:var(--warn)">${esc(st.reason || '')}</div>`;
-  const diffHtml = diff === null ? '' : `<pre class="si-integration-diff" style="margin:4px 0 0;white-space:pre;overflow:auto;max-height:24em;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(diff.diff || '(empty)')}${diff.truncated ? '\n… (truncated)' : ''}</pre>`;
+  const reason = st.can_merge ? '' : `<div class="si-warn">${esc(st.reason || '')}</div>`;
+  const diffHtml = diff === null ? '' : `<pre class="si-integration-diff si-pre si-pre-code">${esc(diff.diff || '(empty)')}${diff.truncated ? '\n… (truncated)' : ''}</pre>`;
   return `
-    <div class="si-integration" style="border:1px solid var(--green);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="si-integration si-card si-card-ok">
+      <div class="si-row">
         <strong>Ready to merge into ${esc(st.current || 'your branch')}</strong>
         <span style="opacity:.75">${esc(st.commits.length)} commit(s) on <code>${esc(st.branch)}</code></span>
-        <span style="flex:1"></span>
+        <span class="si-spacer"></span>
         <button type="button" class="memory-toolbar-btn" data-act="ig-diff">${diff === null ? 'Review diff' : 'Hide diff'}</button>
         <button type="button" class="memory-toolbar-btn active" data-act="ig-merge" data-id="${esc(st.head || '')}" ${st.can_merge ? '' : 'disabled'}>Merge</button>
       </div>
-      <ul style="margin:0 0 0 1em;padding:0">${commits}</ul>
+      <ul class="si-list">${commits}</ul>
       ${reason}
       ${diffHtml}
     </div>`;

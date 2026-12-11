@@ -1,0 +1,89 @@
+/* Fork: Self-Improve UI (FORK_NOTES.md).
+ *
+ * Every size, radius and font in the fork's UI comes from these tokens, and
+ * every colour from upstream's tokens in 00-tokens.css. A theme restyles the
+ * whole Self-Improve UI by overriding the --ui-* variables on :root (see
+ * static/js/selfimprove/themes/ and docs/fork/ROADMAP.md, item 7).
+ */
+:root {
+  --ui-font: var(--font-family, 'Fira Code', monospace);
+  --ui-font-mono: var(--font-family, 'Fira Code', monospace);
+  --ui-font-size-sm: 12px;
+  --ui-radius-sm: 4px;
+  --ui-radius: 6px;
+  --ui-space-1: 2px;
+  --ui-space-2: 4px;
+  --ui-space-3: 6px;
+  --ui-space-4: 8px;
+  --ui-space-5: 12px;
+  --ui-border-width: 1px;
+}
+
+#selfimprove-modal .memory-modal-content,
+#fork-connect-model-card { font-family: var(--ui-font); }
+
+/* layout */
+.si-row { display: flex; gap: var(--ui-space-4); align-items: center; flex-wrap: wrap; }
+.si-row-baseline { display: flex; gap: var(--ui-space-4); align-items: baseline; flex-wrap: wrap; }
+.si-col { display: flex; flex-direction: column; gap: var(--ui-space-3); }
+.si-scroll { display: flex; flex-direction: column; gap: var(--ui-space-4); overflow: auto; min-height: 0; flex: 1; }
+.si-spacer { flex: 1; }
+.si-grid-form { display: grid; gap: var(--ui-space-3); max-width: 560px; }
+
+/* surfaces */
+.si-card {
+  border: var(--ui-border-width) solid var(--border);
+  border-radius: var(--ui-radius);
+  padding: var(--ui-space-4);
+  display: flex; flex-direction: column; gap: var(--ui-space-3);
+}
+.si-card-ok { border-color: var(--green); }
+.si-pre {
+  margin: var(--ui-space-1) 0 0;
+  white-space: pre-wrap;
+  background: var(--hl-bg); color: var(--hl-fg);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-sm);
+  font-family: var(--ui-font-mono);
+}
+.si-pre-scroll { max-height: 12em; overflow: auto; }
+.si-pre-code { white-space: pre; overflow: auto; max-height: 24em; }
+.si-list { margin: var(--ui-space-1) 0 0 1em; padding: 0; }
+
+/* inputs */
+.si-field {
+  width: 100%; box-sizing: border-box;
+  background: var(--panel); color: var(--fg);
+  border: var(--ui-border-width) solid var(--border);
+  border-radius: var(--ui-radius);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  font: inherit;
+}
+.si-field-sm { width: 220px; padding: var(--ui-space-1) var(--ui-space-3); font-size: var(--ui-font-size-sm); line-height: 1.6; }
+
+/* text */
+.si-status { min-height: 1.2em; }
+.si-muted { opacity: .7; }
+.si-faint { opacity: .6; }
+.si-ok { color: var(--green); }
+.si-bad { color: var(--red); }
+.si-warn { color: var(--warn); }
+.si-prewrap { white-space: pre-wrap; }
+.si-nowrap { white-space: nowrap; }
+.si-textarea { resize: vertical; padding: var(--ui-space-3); }
+.si-field-note { width: 16em; padding: 1px var(--ui-space-3); font-size: .85em; border-radius: var(--ui-radius-sm); }
+.si-pre-diff { margin: 0; max-height: 240px; overflow: auto; }
+.si-card-row { flex-direction: row; align-items: center; gap: var(--ui-space-4); padding: var(--ui-space-3) var(--ui-space-4); flex-wrap: wrap; }
+.si-card-grid { display: grid; gap: var(--ui-space-3); }
+
+/* first-run "Connect a model" card */
+.si-connect-card {
+  position: fixed; left: 50%; top: 18%; transform: translateX(-50%); z-index: 1000;
+  width: min(520px, 92vw);
+  background: var(--panel); color: var(--fg);
+  border: var(--ui-border-width) solid var(--border);
+  border-radius: calc(var(--ui-radius) + 2px);
+  padding: 14px 16px;
+  display: grid; gap: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .35);
+}

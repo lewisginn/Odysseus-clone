@@ -21,17 +21,17 @@ export async function render(el, ctx) {
   el.innerHTML = `
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       ${filters}
-      <span style="flex:1"></span>
-      <input id="si-research-focus" placeholder="Research focus (optional)" maxlength="300" aria-label="Research focus" style="width:220px;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:2px 6px;font:inherit;font-size:12px;line-height:1.6" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">
+      <span class="si-spacer"></span>
+      <input id="si-research-focus" placeholder="Research focus (optional)" maxlength="300" aria-label="Research focus" class="si-field si-field-sm" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">
       <button class="memory-toolbar-btn" data-act="p-research" ${data.research_running ? 'disabled' : ''}
         title="Search the web (read-only) for tools and features to add, and draft proposals">${data.research_running ? 'Researching…' : 'Research now'}</button>
       <button class="memory-toolbar-btn" data-act="p-new">New proposal</button>
     </div>
-    <div id="si-status" style="min-height:1.2em"></div>
-    <div style="display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;flex:1">
+    <div id="si-status" class="si-status"></div>
+    <div class="si-scroll">
       ${editing === 'new' ? proposalForm({}, kinds) : ''}
       ${items.length ? items.map(p => editing === p.id ? proposalForm(p, kinds) : proposalCard(p, expanded.has(p.id))).join('')
-        : `<div style="opacity:.6">No ${filter === 'all' ? '' : filter + ' '}proposals.</div>`}
+        : `<div class="si-faint">No ${filter === 'all' ? '' : filter + ' '}proposals.</div>`}
     </div>`;
   if (data.research_running) ctx.pollSoon(4000);
 }

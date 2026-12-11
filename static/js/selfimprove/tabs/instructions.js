@@ -16,30 +16,30 @@ export async function render(el, ctx) {
   const keepDraft = draft && document.activeElement === draft ? draft.value : null;
   const fb = feedback || { pending_up: 0, pending_down: 0 };
   el.innerHTML = `
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="si-row">
       <span>Live: <strong>${live ? `v${live.number}` : 'none (upstream baseline)'}</strong></span>
-      <span style="flex:1"></span>
+      <span class="si-spacer"></span>
       <button class="memory-toolbar-btn ${track.pinned ? 'active' : ''}" data-act="pin"
         title="Pinned: automatic rewrites are blocked">${track.pinned ? 'Pinned' : 'Pin'}</button>
       <button class="memory-toolbar-btn ${track.enabled ? '' : 'danger'}" data-act="enable">${track.enabled ? 'Layer on' : 'Layer off'}</button>
       ${live ? '<button class="memory-toolbar-btn danger" data-act="baseline">Roll back to baseline</button>' : ''}
     </div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="si-row">
       <span id="si-feedback-counts" style="opacity:.85">New feedback: ${Number(fb.pending_down) || 0} down, ${Number(fb.pending_up) || 0} up</span>
-      <span style="flex:1"></span>
-      ${rewriting ? '<span style="opacity:.7">rewriting…</span>'
+      <span class="si-spacer"></span>
+      ${rewriting ? '<span class="si-muted">rewriting…</span>'
         : '<button class="memory-toolbar-btn" data-act="rewrite" title="Draft a revision from new feedback, evaluate it, and promote only if it passes">Rewrite from feedback now</button>'}
     </div>
     <textarea id="si-text" rows="7" spellcheck="false" placeholder="Instructions injected ahead of every chat and agent turn"
-      style="width:100%;box-sizing:border-box;resize:vertical;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:6px;font:inherit"></textarea>
+      class="si-field si-textarea"></textarea>
     <div style="display:flex;gap:8px">
       <input id="si-rationale" placeholder="Why this change?" maxlength="4000"
-        style="flex:1;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font:inherit">
+        class="si-field si-spacer">
       <button class="memory-toolbar-btn" data-act="candidate">Save as candidate</button>
     </div>
-    <div id="si-status" style="min-height:1.2em"></div>
-    <div style="display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;flex:1">
-      ${versions.length ? versions.map(v => versionRow(v, running.includes(v.id), openDiffs.has(v.id))).join('') : '<div style="opacity:.6">No versions yet.</div>'}
+    <div id="si-status" class="si-status"></div>
+    <div class="si-scroll">
+      ${versions.length ? versions.map(v => versionRow(v, running.includes(v.id), openDiffs.has(v.id))).join('') : '<div class="si-faint">No versions yet.</div>'}
     </div>`;
   el.querySelector('#si-text').value = keepDraft ?? (live ? live.text : '');
   if (running.length || rewriting) ctx.pollSoon(3000);

@@ -39,7 +39,7 @@ function askNote(anchor) {
     box.className = 'si-fb-note';
     box.style.cssText = 'display:inline-flex;gap:4px;align-items:center;margin-left:4px';
     box.innerHTML = '<input type="text" maxlength="1000" placeholder="What was wrong? (optional)" '
-      + 'style="background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:1px 6px;font:inherit;font-size:.85em;width:16em">';
+      + 'class="si-field si-field-note">';
     const input = box.querySelector('input');
     let done = false;
     const finish = (val) => { if (done) return; done = true; box.remove(); resolve(val); };

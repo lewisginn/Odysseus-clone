@@ -46,7 +46,7 @@ async function render() {
     await current.render(el, ctx);
     if (lastStatus) ctx.setStatus(lastStatus.msg, lastStatus.isError);
   } catch (e) {
-    el.innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
+    el.innerHTML = `<div class="si-bad">${esc(e.message)}</div>`;
   }
 }
 
@@ -84,7 +84,7 @@ export function open(tabId) {
     <div class="modal-content" style="font-family:var(--font-family, 'Fira Code', monospace);width:min(820px,95vw);height:min(82vh,860px);display:flex;flex-direction:column">
       <div class="modal-header">
         <h4>Self-Improve</h4>
-        <span style="flex:1"></span>
+        <span class="si-spacer"></span>
         <button class="close-btn" id="selfimprove-close" aria-label="Close">✖</button>
       </div>
       <div class="memory-tabs" role="tablist"></div>

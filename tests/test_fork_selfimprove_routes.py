@@ -109,3 +109,52 @@ def test_proposal_lifecycle_over_http(env):
     r = client.patch(f"/api/selfimprove/proposals/{pid}", json={"plan": "1. changed"})
     assert r.json()["status"] == "pending"          # editing un-approves
     assert client.get("/api/selfimprove/queue").json()["items"] == []
+
+
+def test_queue_run_route(env, monkeypatch):
+    client, _, _ = env
+    import src.selfimprove.runner as runner
+    import routes.selfimprove_routes as R
+
+    seen = []
+
+    async def fake_run_queue(**kwargs):
+        seen.append(kwargs)
+        return {"status": "empty", "ran": []}
+
+    monkeypatch.setattr(runner, "run_queue", fake_run_queue)
+    monkeypatch.setattr(R, "_queue_task", None)
+    assert client.post("/api/selfimprove/queue/run", json={"max_items": 0}).status_code == 422
+    r = client.post("/api/selfimprove/queue/run", json={"max_items": 1})
+    assert r.json()["status"] in ("started", "running")
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.02)
+    assert seen == [{"max_items": 1}]
+    assert client.get("/api/selfimprove/queue").json()["runner_busy"] in (True, False)
+
+    monkeypatch.setattr(R, "_queue_task", None)
+    client.post("/api/selfimprove/queue/pause", json={"paused": True})
+    assert client.post("/api/selfimprove/queue/run").status_code == 409
+
+
+def test_startup_recovers_interrupted_items(monkeypatch):
+    import routes.selfimprove_routes as R
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    ensure_tables(engine)
+    factory = sessionmaker(bind=engine, autoflush=False)
+    activity.set_session_factory(factory)
+    store = proposals.ProposalStore(factory)
+    p = store.create(title="t", plan="1", files=[SKILL], kind="skill")
+    store.approve(p["id"])
+    store.mark(p["id"], "running")
+    monkeypatch.setattr(proposals, "_store", store)
+    monkeypatch.setattr(R, "ensure_tables", lambda *a, **k: None)
+    try:
+        R.setup_selfimprove_routes()
+        assert store.get(p["id"])["status"] == "failed"
+        assert store.get(p["id"])["result"]["reason"] == "interrupted by a restart"
+    finally:
+        from core.database import SessionLocal
+        activity.set_session_factory(SessionLocal)

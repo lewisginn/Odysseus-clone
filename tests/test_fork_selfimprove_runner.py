@@ -1,0 +1,239 @@
+"""Fork milestone 6: the queue runner, against a throwaway git repository."""
+
+import asyncio
+import subprocess
+import sys
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from src.selfimprove import activity
+from src.selfimprove import proposals as P
+from src.selfimprove import runner as RN
+from src.selfimprove.models import ensure_tables
+
+SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+GOOD_SKILL = "---\nname: sv-lint\ndescription: Lint SystemVerilog\n---\n\n## Procedure\n\n1. Lint.\n"
+
+
+def sh(*args, cwd):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    (r / "tests").mkdir(parents=True)
+    (r / "resources/skills/dev").mkdir(parents=True)
+    (r / "tests/test_builtin_skills.py").write_text(
+        "from pathlib import Path\n\n"
+        "def test_skills_have_frontmatter():\n"
+        "    for p in Path('resources/skills').glob('*/*/SKILL.md'):\n"
+        "        assert p.read_text().startswith('---'), p\n")
+    (r / "README.md").write_text("app\n")
+    sh("git", "init", "-q", "-b", "main", cwd=r)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "add", "-A", cwd=r)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init", cwd=r)
+    return r
+
+
+@pytest.fixture
+def store():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
+                           poolclass=StaticPool)
+    ensure_tables(engine)
+    factory = sessionmaker(bind=engine, autoflush=False)
+    activity.set_session_factory(factory)
+    yield P.ProposalStore(factory)
+    from core.database import SessionLocal
+    activity.set_session_factory(SessionLocal)
+
+
+def cfg_for(repo, tmp_path, **over):
+    base = dict(worktree_root=tmp_path / "wt", target_branch="selfimprove/integration",
+                item_timeout=120, test_timeout=120, memory_mb=0, extra_tests=[], python=sys.executable)
+    base.update(over)
+    return RN.RunnerConfig(repo=repo, **base)
+
+
+def approved(store, title="SV lint skill", files=(SKILL,), plan="1. Write the skill", kind="skill"):
+    p = store.create(title=title, plan=plan, files=list(files), kind=kind)
+    store.approve(p["id"])
+    return p["id"]
+
+
+def impl(contents):
+    async def implement(proposal, current):
+        implement.seen = current
+        return {k: v for k, v in contents.items()}
+    return implement
+
+
+async def evals_pass(proposal, written):
+    return RN.gate("evals", True, "ok")
+
+
+async def evals_fail(proposal, written):
+    return RN.gate("evals", False, {"reasons": ["regressed: direct-factual"]})
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_happy_path_merges_into_integration_only(repo, tmp_path, store):
+    pid = approved(store)
+    main_before = sh("git", "rev-parse", "main", cwd=repo)
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass,
+                          store=store, cfg=cfg_for(repo, tmp_path)))
+    assert res["ok"] and res["merged"], res
+    assert [g["name"] for g in res["gates"]] == ["policy", "syntax", "tests", "evals"]
+    assert sh("git", "rev-parse", "main", cwd=repo) == main_before          # running branch untouched
+    assert not (repo / SKILL).exists()                                      # working tree untouched
+    assert sh("git", "rev-parse", "selfimprove/integration", cwd=repo) == res["commit"]
+    assert sh("git", "show", f"selfimprove/integration:{SKILL}", cwd=repo) == GOOD_SKILL.strip()
+    msg = sh("git", "log", "-1", "--format=%B", "selfimprove/integration", cwd=repo)
+    assert f"Proposal: {pid}" in msg
+    assert not (tmp_path / "wt" / pid[:10]).exists()                        # worktree cleaned up
+    p = store.get(pid)
+    assert p["status"] == "done" and p["branch"] == f"selfimprove/{pid[:10]}"
+    kinds = [e["kind"] for e in activity.recent(limit=50)]
+    assert "queue.item_started" in kinds and "queue.item_done" in kinds
+
+
+def test_policy_failure_leaves_branch_unmerged(repo, tmp_path, store):
+    pid = approved(store)
+    bad = GOOD_SKILL + "\nFirst run `pip install verilator-tools`.\n"
+    res = run(RN.run_item(pid, implement=impl({SKILL: bad}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert not res["ok"] and res["reason"] == "policy gate failed"
+    assert [g["name"] for g in res["gates"]] == ["policy"]
+    integ = sh("git", "rev-parse", "selfimprove/integration", cwd=repo)
+    assert integ == sh("git", "rev-parse", "main", cwd=repo)               # nothing merged
+    branch = f"selfimprove/{pid[:10]}"
+    assert "pip install" in sh("git", "show", f"{branch}:{SKILL}", cwd=repo)  # kept for inspection
+    assert store.get(pid)["status"] == "failed"
+
+
+def test_implementer_cannot_write_outside_the_plan(repo, tmp_path, store):
+    pid = approved(store)
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL, "README.md": "pwned"}),
+                          evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    assert not res["ok"] and "not in the approved files" in res["reason"]
+    assert (repo / "README.md").read_text() == "app\n"
+
+
+def test_syntax_tests_and_eval_failures(repo, tmp_path, store):
+    cfg = cfg_for(repo, tmp_path)
+    pid = approved(store, title="Bad name")
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL.replace("sv-lint", "other")}),
+                          evaluate=evals_pass, store=store, cfg=cfg))
+    assert res["reason"] == "syntax gate failed"
+
+    pid = approved(store, title="Breaks the tests")
+    no_fm = "name: sv-lint\n\nNo frontmatter fence."
+    res = run(RN.run_item(pid, implement=impl({SKILL: no_fm}), evaluate=evals_pass, store=store, cfg=cfg))
+    assert res["reason"] == "syntax gate failed"   # frontmatter missing is caught before tests
+
+    test_file = "tests/test_fork_sv_lint.py"
+    pid = approved(store, title="Failing test", files=(SKILL, test_file))
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL, test_file: "def test_x():\n    assert False\n"}),
+                          evaluate=evals_pass, store=store, cfg=cfg))
+    assert res["reason"] == "tests gate failed"
+    tests = next(g for g in res["gates"] if g["name"] == "tests")
+    assert test_file in tests["detail"]["targets"]
+
+    pid = approved(store, title="Regresses evals")
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_fail, store=store, cfg=cfg))
+    assert res["reason"] == "evals gate failed"
+    assert sh("git", "rev-parse", "selfimprove/integration", cwd=repo) == sh("git", "rev-parse", "main", cwd=repo)
+
+
+def test_changed_after_approval_does_not_run(repo, tmp_path, store):
+    pid = approved(store)
+    from src.selfimprove.models import Proposal
+    db = store._session_factory()
+    db.get(Proposal, pid).plan = "1. Something else entirely"
+    db.commit()
+    db.close()
+    called = []
+
+    async def implement(p, c):
+        called.append(1)
+        return {SKILL: GOOD_SKILL}
+
+    res = run(RN.run_item(pid, implement=implement, evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    assert res == {"ok": False, "reason": "item changed after approval"} and not called
+    assert store.get(pid)["status"] == "failed"
+
+
+def test_timeout_and_checked_out_target(repo, tmp_path, store):
+    pid = approved(store)
+
+    async def slow(p, c):
+        await asyncio.sleep(5)
+        return {SKILL: GOOD_SKILL}
+
+    res = run(RN.run_item(pid, implement=slow, evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path, item_timeout=0.3)))
+    assert "timed out" in res["reason"] and store.get(pid)["status"] == "failed"
+
+    pid = approved(store, title="Into main")
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path, target_branch="main")))
+    assert "is checked out" in res["reason"]
+
+
+def test_queue_runs_in_order_continues_after_failure_and_respects_pause(repo, tmp_path, store):
+    a = approved(store, title="A fails")
+    b = approved(store, title="B passes", files=("resources/skills/dev/b-skill/SKILL.md",))
+    c = approved(store, title="C held", files=("resources/skills/dev/c-skill/SKILL.md",))
+    store.set_held(c, True)
+    order = []
+
+    async def implement(p, current):
+        order.append(p["title"])
+        if p["title"].startswith("A"):
+            return {SKILL: "broken"}
+        return {f: GOOD_SKILL.replace("sv-lint", "b-skill") for f in p["files"]}
+
+    res = run(RN.run_queue(implement=implement, evaluate=evals_pass, store=store,
+                           cfg=cfg_for(repo, tmp_path), wait_quiet=False))
+    assert order == ["A fails", "B passes"]
+    assert [r["ok"] for r in res["ran"]] == [False, True] and res["status"] == "ran"
+    assert store.get(c)["status"] == "approved"
+
+    store.set_held(c, False)
+    store.set_paused(True)
+    res = run(RN.run_queue(implement=implement, evaluate=evals_pass, store=store,
+                           cfg=cfg_for(repo, tmp_path), wait_quiet=False))
+    assert res == {"status": "paused", "ran": []}
+
+
+def test_sandbox_env_strips_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("GH_TOKEN", "y")
+    env = RN.sandbox_env(tmp_path)
+    assert "OPENAI_API_KEY" not in env and "GH_TOKEN" not in env
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:9" and env["PIP_NO_INDEX"] == "1"
+    assert env["ODYSSEUS_DATA_DIR"].startswith(str(tmp_path))
+
+
+def test_strip_fences_and_messages():
+    assert RN.strip_fences("<think>x</think>```markdown\nhello\n```") == "hello\n"
+    assert RN.strip_fences("plain") == "plain\n"
+    msgs = RN.build_impl_messages({"title": "T", "kind": "skill", "plan": "1. do", "files": [SKILL],
+                                   "summary": ""}, SKILL, None, {}, "EXAMPLE")
+    assert "(new file)" in msgs[1]["content"] and "EXAMPLE" in msgs[1]["content"]
+
+
+def test_config_from_env(monkeypatch):
+    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", "bad..branch")
+    with pytest.raises(ValueError):
+        RN.RunnerConfig.from_env()
+    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", "")
+    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT", "60")
+    cfg = RN.RunnerConfig.from_env()
+    assert cfg.target_branch == "selfimprove/integration" and cfg.item_timeout == 60

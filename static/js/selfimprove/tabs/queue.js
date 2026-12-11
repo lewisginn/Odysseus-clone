@@ -14,10 +14,11 @@ export async function render(el, ctx) {
   lastIds = items.filter(p => p.status === 'approved').map(p => p.id);
   el.innerHTML = `
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <span>${data.paused ? '<strong style="color:var(--red)">Queue paused</strong>' : 'Queue running when idle'}</span>
+      <span>${data.paused ? '<strong style="color:var(--red)">Queue paused</strong>'
+        : '<span title="Schedule the Self-Improve queue task in Tasks to run it unattended">Runs from the scheduled queue task, or one at a time here</span>'}</span>
       ${data.runner_busy ? '<span style="opacity:.7">working on an item…</span>' : ''}
       <span style="flex:1"></span>
-      <button class="memory-toolbar-btn" data-act="q-run" title="Run the next item now">Run next</button>
+      <button class="memory-toolbar-btn" data-act="q-run" ${data.runner_busy || data.paused || !items.length ? 'disabled' : ''} title="Run the next item now">Run next</button>
       <button class="memory-toolbar-btn ${data.paused ? 'active' : ''}" data-act="q-pause">${data.paused ? 'Resume' : 'Pause'}</button>
     </div>
     <div id="si-status" style="min-height:1.2em"></div>
@@ -45,7 +46,7 @@ export async function onAction(act, pid, el, ctx) {
     return true;
   }
   if (act === 'q-run') {
-    const res = await api('/queue/run', { method: 'POST' });
+    const res = await api('/queue/run', { method: 'POST', body: { max_items: 1 } });
     ctx.setStatus(res.status === 'started' ? 'Running the next item.' : res.message || res.status);
     return true;
   }

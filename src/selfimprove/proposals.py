@@ -31,9 +31,10 @@ MAX_FILES = 40
 # Where each kind may write. ``core`` may touch any listed file except the
 # protected paths below; it is the only kind that edits existing app code.
 KIND_PREFIXES = {
-    "skill": ("resources/skills/",),
-    "mcp": ("mcp_servers/fork_",),
-    "config": ("resources/selfimprove/", "static/css/selfimprove", "static/js/selfimprove/themes/"),
+    "skill": ("resources/skills/", "tests/test_fork_"),
+    "mcp": ("mcp_servers/fork_", "tests/test_fork_"),
+    "config": ("resources/selfimprove/", "static/css/selfimprove", "static/js/selfimprove/themes/",
+               "tests/test_fork_"),
     "core": ("",),
 }
 # Never writable by an automated item, whatever its kind: the self-improvement
@@ -44,7 +45,10 @@ PROTECTED = (
     "src/task_action_policy.py", ".github/", ".git/", "LICENSE", "ACKNOWLEDGMENTS.md",
     "requirements", "package.json", "package-lock.json", "pyproject.toml", "setup.py",
     "Dockerfile", "docker-compose", ".env",
+    # The gates themselves: the fork's own tests and anything that configures pytest.
+    "tests/test_fork_selfimprove_", "tests/selfimprove_", "pytest.ini", "setup.cfg", "tox.ini",
 )
+PROTECTED_NAMES = {"conftest.py"}
 
 
 class ProposalError(ValueError):
@@ -72,6 +76,8 @@ def normalize_path(raw: str) -> str:
 
 
 def is_protected(path: str) -> bool:
+    if path.rsplit("/", 1)[-1] in PROTECTED_NAMES:
+        return True
     return any(path == p.rstrip("/") or path.startswith(p) for p in PROTECTED)
 
 

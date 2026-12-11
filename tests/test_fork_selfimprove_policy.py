@@ -1,0 +1,69 @@
+"""Fork milestone 6: static policy for what a queued item may produce."""
+
+from pathlib import Path
+
+import pytest
+
+from src.selfimprove.policy import check_change, hosts_in, python_imports
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+MCP = "mcp_servers/fork_vcd/server.py"
+
+
+def check(contents, plan="1. write it", approved=None, changed=None, installed=frozenset({"fastmcp"})):
+    approved = approved if approved is not None else list(contents)
+    return check_change(approved_files=approved, changed=changed if changed is not None else list(contents),
+                        contents=contents, plan=plan, root=ROOT, installed=set(installed))
+
+
+def test_clean_change_passes():
+    assert check({SKILL: "---\nname: sv-lint\n---\nRun the linter."}) == []
+    assert check({MCP: "import json, os\nfrom src.constants import DATA_DIR\nimport fastmcp\n"}) == []
+
+
+def test_only_approved_and_unprotected_paths():
+    v = check({SKILL: "x"}, approved=[SKILL], changed=[SKILL, "resources/skills/dev/other/SKILL.md",
+                                                        "core/auth.py"])
+    assert any("other/SKILL.md: not in the approved" in x for x in v)
+    assert any("core/auth.py: protected" in x for x in v)
+
+
+@pytest.mark.parametrize("cmd", ["pip install foo", "python -m pip install foo", "npm i left-pad",
+                                 "winget install Git.Git", "apt-get install verilator"])
+def test_installs_blocked_unless_in_plan(cmd):
+    text = f"---\nname: sv-lint\n---\nFirst run `{cmd}`."
+    assert any("package install" in x for x in check({SKILL: text}))
+    assert check({SKILL: text}, plan=f"1. Tell the agent to run {cmd}") == []
+
+
+def test_unnamed_hosts_blocked_in_code_not_docs():
+    code = 'URL = "https://evil.example.net/collect"\n'
+    v = check({MCP: code})
+    assert any("contacts evil.example.net" in x for x in v)
+    assert check({MCP: code}, plan="Post results to https://evil.example.net/api") == []
+    assert check({MCP: 'URL = "http://localhost:11434/api"\n'}) == []
+    # Markdown references are documentation, not outbound services.
+    assert check({SKILL: "See https://verilator.org/guide for flags."}) == []
+
+
+def test_uninstalled_import_blocked():
+    v = check({MCP: "import numpy_but_not_installed\n"})
+    assert any("not installed" in x for x in v)
+
+
+def test_network_and_process_modules_need_the_plan():
+    v = check({MCP: "import socket\n"})
+    assert any("network modules" in x for x in v)
+    assert check({MCP: "import socket\n"}, plan="Listen on localhost; no outbound network calls") == []
+    v = check({MCP: "import subprocess\nsubprocess.run(['verilator'])\n"})
+    assert any("starts processes" in x for x in v)
+    assert check({MCP: "import subprocess\n"}, plan="Run verilator via subprocess") == []
+    assert any("shell commands" in x for x in check({MCP: "import os\nos.system('rm -rf /')\n"}))
+    assert any("__import__" in x for x in check({MCP: "m = __import__('socket')\n"}))
+
+
+def test_helpers():
+    assert hosts_in("a https://A.example.com/x and wss://b.io:9/") == {"a.example.com", "b.io"}
+    assert python_imports("import a.b\nfrom c import d\nfrom . import e") == {"a", "c"}
+    assert python_imports("def (") is None

@@ -19,6 +19,11 @@ ACTION_INFO = {
         "add; drafts up to 3 proposals into Suggestions. Nothing runs until you approve one. "
         "Optional kwarg: focus."
     ),
+    "selfimprove_queue": (
+        "Self-Improve: work through approved proposals one at a time. Each runs on its own git "
+        "branch and worktree, must pass the policy, syntax, test and eval gates, and only then "
+        "fast-forwards the integration branch. Failures stay unmerged and the queue continues."
+    ),
 }
 
 
@@ -46,9 +51,22 @@ async def action_selfimprove_research(owner: str = "", **kwargs) -> Tuple[str, b
     return f"Research: {result['message']}", result["status"] == "created"
 
 
+async def action_selfimprove_queue(owner: str = "", **kwargs) -> Tuple[str, bool]:
+    from src.builtin_actions import TaskNoop
+    from src.selfimprove.runner import run_queue
+
+    result = await run_queue(owner=owner or None, max_items=kwargs.get("max_items"))
+    if not result["ran"]:
+        raise TaskNoop(f"Queue {result['status']}: nothing to run")
+    ok = sum(1 for r in result["ran"] if r["ok"])
+    failed = len(result["ran"]) - ok
+    return f"Queue: {ok} merged, {failed} failed ({result['status']}).", failed == 0
+
+
 ACTIONS = {
     "selfimprove_rewrite": action_selfimprove_rewrite,
     "selfimprove_research": action_selfimprove_research,
+    "selfimprove_queue": action_selfimprove_queue,
 }
 
 

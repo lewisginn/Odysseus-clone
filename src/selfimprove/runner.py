@@ -1,0 +1,523 @@
+"""Queue runner: carry out approved proposals one at a time, unattended and gated.
+
+For each approved, unheld item, in queue order:
+
+1. **Re-verify the approval.** The plan, files and kind are hashed at approval;
+   if anything changed since, the item fails without running.
+2. **Isolate.** Create a git worktree on a new branch ``selfimprove/<id>`` from
+   the integration branch (``selfimprove/integration`` by default). The running
+   checkout is never touched.
+3. **Implement.** The model writes the complete contents of each approved file,
+   one file per call. It has no tools: it can't run commands, install
+   packages or reach the network. The only file access is reading and writing
+   the approved files.
+4. **Gate**, in order, stopping at the first failure:
+   ``policy`` (only approved files changed; no installs, no unnamed hosts,
+   no new dependencies; see ``policy.py``), ``syntax`` (py_compile,
+   ``node --check``, JSON, SKILL.md frontmatter), ``tests`` (the relevant
+   slice of the existing suite, run in the worktree with secrets stripped from
+   the environment, a time limit and, on POSIX, CPU and memory limits),
+   ``evals`` (for prompt-visible changes such as skills: the instruction eval
+   harness with the new skill in context must not regress).
+5. **Commit** the approved files on the item branch, pass or fail, so you can
+   inspect what was produced.
+6. **Merge** only if every gate passed: a fast-forward of the integration branch,
+   compare-and-swap so a concurrent change is never overwritten. Merging the
+   integration branch into the branch you run stays your call.
+
+Whatever happens, the worktree directory is removed, the item is marked
+``done`` or ``failed`` with a per-gate report, every step goes to the activity
+log, and the queue moves on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, List, Optional
+
+from src.selfimprove import activity
+from src.selfimprove.policy import check_change
+from src.selfimprove.proposals import ProposalError, ProposalStore, get_proposal_store
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+Implement = Callable[[Dict[str, Any], Dict[str, Optional[str]]], Awaitable[Dict[str, str]]]
+Evaluate = Callable[[Dict[str, Any], Dict[str, str]], Awaitable[Dict[str, Any]]]
+
+TESTS_BY_KIND = {
+    "skill": ["tests/test_builtin_skills*.py", "tests/test_skill_format*.py",
+              "tests/test_skill_frontmatter*.py"],
+    "mcp": ["tests/test_mcp_manager.py", "tests/test_mcp_common_truncate.py",
+            "tests/test_mcp_dependency_compatibility.py"],
+    "config": ["tests/test_fork_selfimprove_*.py"],
+    "core": [],
+}
+MAX_TEST_FILES = 40
+_SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|AUTH)", re.I)
+_SAFE_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+
+
+class RunnerError(RuntimeError):
+    pass
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        raise ValueError(f"{name} must be a number (got {raw!r})") from None
+
+
+def _default_worktree_root() -> Path:
+    from src.constants import DATA_DIR
+    return Path(DATA_DIR) / "selfimprove" / "wt"
+
+
+@dataclass
+class RunnerConfig:
+    repo: Path = REPO_ROOT
+    worktree_root: Optional[Path] = None
+    target_branch: str = ""
+    item_timeout: float = 0
+    test_timeout: float = 0
+    memory_mb: int = 0
+    extra_tests: List[str] = field(default_factory=list)
+    max_file_bytes: int = 200_000
+    python: str = sys.executable
+
+    @classmethod
+    def from_env(cls, **over) -> "RunnerConfig":
+        cfg = cls(
+            worktree_root=Path(os.getenv("ODYSSEUS_SELFIMPROVE_WORKTREE_DIR") or _default_worktree_root()),
+            target_branch=os.getenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", "").strip()
+            or "selfimprove/integration",
+            item_timeout=_env_float("ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT", 1800),
+            test_timeout=_env_float("ODYSSEUS_SELFIMPROVE_TEST_TIMEOUT", 900),
+            memory_mb=int(_env_float("ODYSSEUS_SELFIMPROVE_MEMORY_MB", 4096)),
+            extra_tests=os.getenv("ODYSSEUS_SELFIMPROVE_TESTS", "").split(),
+        )
+        for k, v in over.items():
+            setattr(cfg, k, v)
+        if not _SAFE_BRANCH.match(cfg.target_branch) or ".." in cfg.target_branch:
+            raise ValueError(f"bad target branch {cfg.target_branch!r}")
+        return cfg
+
+
+# --- git -------------------------------------------------------------------
+
+def git(args: List[str], cwd: Path, *, check: bool = True, timeout: float = 120) -> str:
+    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True,
+                          timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if check and proc.returncode != 0:
+        raise RunnerError(f"git {' '.join(args[:2])} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
+    return proc.stdout.strip()
+
+
+def _checked_out_branches(repo: Path) -> List[str]:
+    out = git(["worktree", "list", "--porcelain"], repo)
+    return [line.split(" ", 1)[1].removeprefix("refs/heads/")
+            for line in out.splitlines() if line.startswith("branch ")]
+
+
+def ensure_target_branch(cfg: RunnerConfig) -> str:
+    """Create the integration branch from HEAD if needed; return its commit."""
+    if git(["rev-parse", "--is-inside-work-tree"], cfg.repo, check=False) != "true":
+        raise RunnerError("the app is not running from a git checkout; the queue needs one")
+    ref = f"refs/heads/{cfg.target_branch}"
+    sha = git(["rev-parse", "--verify", "--quiet", ref], cfg.repo, check=False)
+    if not sha:
+        git(["branch", cfg.target_branch, "HEAD"], cfg.repo)
+        sha = git(["rev-parse", ref], cfg.repo)
+        activity.log("queue.branch", f"Created integration branch {cfg.target_branch} from HEAD")
+    if cfg.target_branch in _checked_out_branches(cfg.repo):
+        raise RunnerError(f"{cfg.target_branch} is checked out; the queue only merges into a branch "
+                          "nobody has checked out (set ODYSSEUS_SELFIMPROVE_TARGET_BRANCH)")
+    return sha
+
+
+# --- sandboxed subprocesses --------------------------------------------------
+
+def sandbox_env(worktree: Path) -> Dict[str, str]:
+    """Environment for gate subprocesses: no secrets, no proxy-able network, own data dir."""
+    env = {k: v for k, v in os.environ.items() if not _SECRET_ENV.search(k)}
+    dead = "http://127.0.0.1:9"
+    env.update({
+        "HTTP_PROXY": dead, "HTTPS_PROXY": dead, "http_proxy": dead, "https_proxy": dead,
+        "ALL_PROXY": dead, "NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
+        "PIP_NO_INDEX": "1", "npm_config_offline": "true",
+        "ODYSSEUS_DATA_DIR": str(worktree / ".sandbox-data"),
+        "ODYSSEUS_SANDBOX": "1", "PYTHONDONTWRITEBYTECODE": "1",
+    })
+    return env
+
+
+def _limits(cpu_seconds: float, memory_mb: int):
+    if os.name != "posix":
+        return None  # Windows: wall-clock timeout only (see FORK_NOTES.md)
+
+    def apply():
+        import resource
+        cpu = max(1, int(cpu_seconds))
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
+        if memory_mb > 0:
+            mem = memory_mb * 1024 * 1024
+            try:
+                resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
+            except (ValueError, OSError):
+                pass
+    return apply
+
+
+def run_limited(cmd: List[str], cwd: Path, timeout: float, memory_mb: int) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, cwd=str(cwd), env=sandbox_env(cwd), capture_output=True, text=True,
+                              timeout=timeout, preexec_fn=_limits(timeout, memory_mb),
+                              stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired as exc:
+        return subprocess.CompletedProcess(cmd, 124, exc.stdout or "", f"timed out after {timeout:.0f}s")
+
+
+def _tail(text: str, n: int = 1500) -> str:
+    text = (text or "").strip()
+    return text if len(text) <= n else "…" + text[-n:]
+
+
+# --- gates -------------------------------------------------------------------
+
+def gate(name: str, ok: bool, detail: Any = "") -> Dict[str, Any]:
+    return {"name": name, "ok": bool(ok), "detail": detail}
+
+
+def syntax_gate(wt: Path, files: List[str], cfg: RunnerConfig) -> Dict[str, Any]:
+    from services.memory.skill_format import parse_frontmatter
+
+    problems = []
+    py = [f for f in files if f.endswith(".py")]
+    if py:
+        proc = run_limited([cfg.python, "-m", "py_compile", *py], wt, 120, cfg.memory_mb)
+        if proc.returncode != 0:
+            problems.append(_tail(proc.stderr or proc.stdout))
+    js = [f for f in files if f.endswith((".js", ".mjs"))]
+    node = shutil.which("node")
+    for f in js:
+        if not node:
+            problems.append(f"{f}: node is not installed, so JavaScript can't be checked")
+            break
+        proc = run_limited([node, "--check", f], wt, 60, cfg.memory_mb)
+        if proc.returncode != 0:
+            problems.append(f"{f}: {_tail(proc.stderr, 600)}")
+    for f in files:
+        text = (wt / f).read_text(encoding="utf-8")
+        if f.endswith(".json"):
+            try:
+                json.loads(text)
+            except ValueError as exc:
+                problems.append(f"{f}: invalid JSON ({exc})")
+        if Path(f).name == "SKILL.md":
+            fm, body = parse_frontmatter(text)
+            folder = Path(f).parent.name
+            if not fm.get("name") or not fm.get("description"):
+                problems.append(f"{f}: frontmatter needs name and description")
+            elif fm["name"] != folder:
+                problems.append(f"{f}: frontmatter name {fm['name']!r} must match folder {folder!r}")
+            if not body.strip():
+                problems.append(f"{f}: empty skill body")
+    return gate("syntax", not problems, problems or "ok")
+
+
+def select_tests(wt: Path, proposal: Dict[str, Any], extra: List[str]) -> List[str]:
+    picked: List[str] = []
+
+    def add(rel: str):
+        if rel not in picked and (wt / rel).is_file():
+            picked.append(rel)
+
+    for f in proposal["files"]:
+        if f.startswith("tests/") and Path(f).name.startswith("test_") and f.endswith(".py"):
+            add(f)
+    patterns = list(TESTS_BY_KIND.get(proposal["kind"], []))
+    if proposal["kind"] == "core":
+        for f in proposal["files"]:
+            if f.endswith(".py") and not f.startswith("tests/"):
+                patterns.append(f"tests/test_{Path(f).stem}*.py")
+    for pattern in patterns:
+        for p in sorted(wt.glob(pattern)):
+            add(p.relative_to(wt).as_posix())
+    for e in extra:
+        add(e)
+    return picked[:MAX_TEST_FILES]
+
+
+def tests_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig) -> Dict[str, Any]:
+    targets = select_tests(wt, proposal, cfg.extra_tests)
+    if not targets:
+        return gate("tests", True, "no relevant existing tests for these files")
+    cmd = [cfg.python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *targets]
+    proc = run_limited(cmd, wt, cfg.test_timeout, cfg.memory_mb)
+    detail = {"targets": targets, "exit": proc.returncode, "output": _tail(proc.stdout + proc.stderr)}
+    return gate("tests", proc.returncode == 0, detail)
+
+
+# --- the model as implementer ------------------------------------------------
+
+_IMPL_SYSTEM = (
+    "You implement one file of an approved change to the Odysseus app (a self-hosted AI "
+    "workspace). Output ONLY the complete contents of the requested file: no commentary, no "
+    "markdown code fences. Do exactly what the plan says and nothing more. Never add package "
+    "installs, network calls to hosts the plan does not name, or changes to other files."
+)
+_FENCE_RE = re.compile(r"^\s*```[\w.+-]*\n(.*?)\n```\s*$", re.S)
+
+KIND_EXAMPLES = {
+    "skill": "resources/skills/research/web-research-fallback/SKILL.md",
+    "mcp": "mcp_servers/memory_server.py",
+}
+
+
+def strip_fences(text: str) -> str:
+    text = re.sub(r"<think>.*?</think>", "", str(text or ""), flags=re.S).strip("\n")
+    m = _FENCE_RE.match(text)
+    return (m.group(1) if m else text).rstrip() + "\n"
+
+
+def build_impl_messages(proposal: Dict[str, Any], path: str, current: Optional[str],
+                        written: Dict[str, str], example: Optional[str]) -> List[Dict[str, str]]:
+    parts = [f"# Approved change: {proposal['title']}", f"Kind: {proposal['kind']}",
+             f"## Why\n{proposal.get('summary') or '-'}", f"## Plan\n{proposal['plan']}",
+             "## Files in this change\n" + "\n".join(f"- {f}" for f in proposal["files"])]
+    if example:
+        parts.append(f"## Format reference (an existing file of this kind)\n{example[:4000]}")
+    for other, text in written.items():
+        parts.append(f"## Already written in this change: {other}\n{text[:3000]}")
+    parts.append(f"## Current contents of {path}\n" + (current if current is not None else "(new file)"))
+    parts.append(f"Write the complete new contents of {path} now.")
+    return [{"role": "system", "content": _IMPL_SYSTEM}, {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Implement:
+    from src.selfimprove.rewrite import model_complete
+
+    complete = model_complete(owner, max_tokens=6000)
+
+    async def implement(proposal, current):
+        example_path = KIND_EXAMPLES.get(proposal["kind"])
+        example = None
+        if example_path and (repo / example_path).is_file():
+            example = (repo / example_path).read_text(encoding="utf-8", errors="replace")
+        written: Dict[str, str] = {}
+        for path in proposal["files"]:
+            reply = await complete(build_impl_messages(proposal, path, current.get(path), written, example))
+            written[path] = strip_fences(reply)
+        return written
+
+    return implement
+
+
+def model_evaluator(owner: Optional[str] = None) -> Evaluate:
+    """Prompt-visible changes (skills) must not regress the instruction evals."""
+    from services.memory.skill_format import parse_frontmatter
+    from src.selfimprove import evals as evals_mod
+    from src.selfimprove.instructions import get_store
+
+    async def evaluate(proposal, written):
+        skills = {p: t for p, t in written.items() if Path(p).name == "SKILL.md"}
+        if not skills:
+            return gate("evals", True, "no prompt-visible change; skipped")
+        baseline = get_store().live_text() or ""
+        blocks = []
+        for path, text in skills.items():
+            fm, body = parse_frontmatter(text)
+            blocks.append(f"## Skill: {fm.get('name') or Path(path).parent.name}\n{body[:6000]}")
+        candidate = (baseline + "\n\n" + "\n\n".join(blocks)).strip()
+        report = await evals_mod.run_eval(candidate, baseline, evals_mod.load_cases(),
+                                          evals_mod.model_generate(owner), evals_mod.model_judge(owner))
+        return gate("evals", report.get("passed"), {"summary": report.get("summary"),
+                                                    "reasons": report.get("reasons")})
+
+    return evaluate
+
+
+# --- one item ----------------------------------------------------------------
+
+def _short(pid: str) -> str:
+    return pid[:10]
+
+
+def _remove_worktree(cfg: RunnerConfig, wt: Path) -> None:
+    git(["worktree", "remove", "--force", str(wt)], cfg.repo, check=False)
+    if wt.exists():
+        shutil.rmtree(wt, ignore_errors=True)
+    git(["worktree", "prune"], cfg.repo, check=False)
+
+
+async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
+                   store: Optional[ProposalStore] = None,
+                   cfg: Optional[RunnerConfig] = None) -> Dict[str, Any]:
+    store = store or get_proposal_store()
+    cfg = cfg or RunnerConfig.from_env()
+    started = time.monotonic()
+    gates: List[Dict[str, Any]] = []
+    result: Dict[str, Any] = {"ok": False, "gates": gates}
+
+    try:
+        proposal = store.verify_approved(pid)
+    except ProposalError as exc:
+        activity.log("queue.item_refused", f"Not running {pid[:8]}: {exc}", ref_id=pid)
+        try:
+            if store.get(pid)["status"] == "approved":
+                store.mark(pid, "failed", result={"ok": False, "reason": str(exc)})
+        except ProposalError:
+            pass
+        return {"ok": False, "reason": str(exc)}
+
+    branch = f"selfimprove/{_short(pid)}"
+    store.mark(pid, "running", branch=branch)
+    activity.log("queue.item_started", f"Running: {proposal['title']}", ref_id=pid,
+                 detail={"branch": branch, "files": proposal["files"]})
+    wt = Path(cfg.worktree_root) / _short(pid)
+    merged = False
+    try:
+        base = await asyncio.to_thread(ensure_target_branch, cfg)
+        if wt.exists():
+            await asyncio.to_thread(_remove_worktree, cfg, wt)
+        if git(["rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], cfg.repo, check=False):
+            git(["branch", "-D", branch], cfg.repo)   # stale branch from an earlier failed run
+        wt.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(git, ["worktree", "add", "-b", branch, str(wt), base], cfg.repo)
+        result.update(branch=branch, base=base)
+
+        async def _work():
+            current = {f: ((wt / f).read_text(encoding="utf-8", errors="replace")
+                           if (wt / f).is_file() else None) for f in proposal["files"]}
+            written = await implement(proposal, current)
+            for path, text in written.items():
+                if path not in proposal["files"]:
+                    raise RunnerError(f"implementer wrote {path}, which is not in the approved files")
+                if len(text.encode("utf-8")) > cfg.max_file_bytes:
+                    raise RunnerError(f"{path} is larger than {cfg.max_file_bytes} bytes")
+                target = (wt / path).resolve()
+                if wt.resolve() not in target.parents:
+                    raise RunnerError(f"{path} escapes the worktree")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8", newline="\n")
+            missing = [f for f in proposal["files"] if f not in written]
+            if missing:
+                raise RunnerError(f"implementer produced no content for {', '.join(missing)}")
+            changed = [line[3:].strip().strip('"') for line in
+                       git(["status", "--porcelain", "--untracked-files=all"], wt).splitlines()]
+            violations = check_change(approved_files=proposal["files"], changed=changed,
+                                      contents=written, plan=proposal["plan"], root=wt)
+            gates.append(gate("policy", not violations, violations or "ok"))
+            if violations:
+                return written
+            if not changed:
+                gates.append(gate("changes", False, "the implementation changed nothing"))
+                return written
+            for step in (lambda: syntax_gate(wt, proposal["files"], cfg),
+                         lambda: tests_gate(wt, proposal, cfg)):
+                g = await asyncio.to_thread(step)
+                gates.append(g)
+                activity.log(f"queue.gate.{g['name']}", f"{g['name']}: {'passed' if g['ok'] else 'FAILED'}",
+                             ref_id=pid)
+                if not g["ok"]:
+                    return written
+            g = await evaluate(proposal, written)
+            gates.append(g)
+            activity.log("queue.gate.evals", f"evals: {'passed' if g['ok'] else 'FAILED'}", ref_id=pid)
+            return written
+
+        written = await asyncio.wait_for(_work(), timeout=cfg.item_timeout)
+        ok = bool(gates) and all(g["ok"] for g in gates)
+
+        # Commit what was produced (approved files only), pass or fail, for inspection.
+        safe = [f for f in proposal["files"] if f in written]
+        git(["add", "--", *safe], wt)
+        if git(["diff", "--cached", "--name-only"], wt):
+            msg = (f"selfimprove: {proposal['title']}\n\n{'All gates passed.' if ok else 'Gates FAILED; not merged.'}"
+                   f"\n\nProposal: {pid}")
+            git(["-c", "user.name=Odysseus Self-Improve", "-c", "user.email=selfimprove@localhost",
+                 "commit", "--no-verify", "-q", "-m", msg], wt)
+            result["commit"] = git(["rev-parse", "HEAD"], wt)
+
+        if ok and result.get("commit"):
+            git(["update-ref", f"refs/heads/{cfg.target_branch}", result["commit"], base], cfg.repo)
+            merged = True
+        result.update(ok=ok, merged=merged)
+    except asyncio.TimeoutError:
+        result["reason"] = f"timed out after {cfg.item_timeout:.0f}s"
+    except Exception as exc:
+        result["reason"] = str(exc)[:1000]
+    finally:
+        result["seconds"] = round(time.monotonic() - started, 1)
+        await asyncio.to_thread(_remove_worktree, cfg, wt)
+
+    status = "done" if result.get("ok") and merged else "failed"
+    if status == "failed":
+        result["ok"] = False
+        if "reason" not in result:
+            bad = next((g for g in gates if not g["ok"]), None)
+            result["reason"] = f"{bad['name']} gate failed" if bad else "no gates ran"
+    store.mark(pid, status, result=result, branch=branch)
+    if status == "done":
+        activity.log("queue.item_done", f"Merged into {cfg.target_branch}: {proposal['title']}",
+                     ref_id=pid, detail={"commit": result.get("commit"), "branch": branch})
+    else:
+        activity.log("queue.item_failed", f"Failed ({result['reason']}): {proposal['title']}",
+                     ref_id=pid, detail={"branch": branch, "gates": gates})
+    return result
+
+
+# --- the queue ---------------------------------------------------------------
+
+_lock = asyncio.Lock()
+
+
+def runner_busy() -> bool:
+    return _lock.locked()
+
+
+async def run_queue(*, implement: Optional[Implement] = None, evaluate: Optional[Evaluate] = None,
+                    store: Optional[ProposalStore] = None, cfg: Optional[RunnerConfig] = None,
+                    max_items: Optional[int] = None, owner: Optional[str] = None,
+                    wait_quiet: bool = True) -> Dict[str, Any]:
+    """Run queued items until the queue is empty, paused, or ``max_items`` ran."""
+    if _lock.locked():
+        return {"status": "busy", "ran": []}
+    async with _lock:
+        store = store or get_proposal_store()
+        cfg = cfg or RunnerConfig.from_env()
+        implement = implement or model_implementer(owner, cfg.repo)
+        evaluate = evaluate or model_evaluator(owner)
+        ran: List[Dict[str, Any]] = []
+        while max_items is None or len(ran) < max_items:
+            if store.paused():
+                break
+            item = store.next_runnable()
+            if not item:
+                break
+            if wait_quiet:
+                from src.interactive_gate import wait_for_interactive_quiet
+                await wait_for_interactive_quiet("selfimprove queue")
+                if store.paused():
+                    break
+            if not ran:
+                activity.log("queue.started", "Queue runner started")
+            res = await run_item(item["id"], implement=implement, evaluate=evaluate, store=store, cfg=cfg)
+            ran.append({"id": item["id"], "title": item["title"], "ok": res.get("ok", False),
+                        "reason": res.get("reason")})
+        if ran:
+            ok = sum(1 for r in ran if r["ok"])
+            activity.log("queue.finished", f"Queue runner finished: {ok} merged, {len(ran) - ok} failed",
+                         detail={"ran": ran})
+        status = "paused" if store.paused() else ("ran" if ran else "empty")
+        return {"status": status, "ran": ran}

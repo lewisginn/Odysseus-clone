@@ -40,7 +40,8 @@ def test_rejects_paths_outside_repo(path):
 @pytest.mark.parametrize("path", [
     "src/selfimprove/proposals.py", "routes/selfimprove_routes.py", "core/auth.py",
     ".github/workflows/ci.yml", "requirements.txt", "package.json", "LICENSE",
-    "src/tools/system.py", ".env",
+    "src/tools/system.py", ".env", "tests/conftest.py", "resources/skills/x/conftest.py",
+    "tests/test_fork_selfimprove_policy.py", "pytest.ini",
 ])
 def test_protected_paths_blocked_even_for_core(path):
     with pytest.raises(P.ProposalError, match="protected"):
@@ -55,6 +56,7 @@ def test_kind_scopes():
     with pytest.raises(P.ProposalError):
         P.check_files("mcp", ["mcp_servers/email_server.py"])  # upstream server, not fork_
     assert P.check_files("core", ["src/llm_core.py"]) == ["src/llm_core.py"]
+    assert P.check_files("skill", ["tests/test_fork_sv_lint.py"]) == ["tests/test_fork_sv_lint.py"]
     assert P.check_files("core", ["src\\llm_core.py"]) == ["src/llm_core.py"]
 
 

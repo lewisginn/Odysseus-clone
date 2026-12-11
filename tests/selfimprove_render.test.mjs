@@ -110,3 +110,26 @@ test('running queue rows cannot be moved or held', () => {
   const html = queueRow({ ...prop, status: 'running' }, 0, 2);
   assert.ok(html.includes('running') && !html.includes('q-up') && !html.includes('q-hold'));
 });
+
+import { gateList } from '../static/js/selfimprove/render.js';
+
+test('gateList renders each gate and escapes details', () => {
+  assert.equal(gateList(null), '');
+  assert.equal(gateList({ gates: [] }), '');
+  const html = gateList({ ok: false, seconds: 3.2, gates: [
+    { name: 'policy', ok: true, detail: 'ok' },
+    { name: 'syntax', ok: false, detail: ['x.py: <bad>'] },
+    { name: 'tests', ok: false, detail: { targets: ['a', 'b'], output: 'E   assert <1>' } },
+  ] });
+  assert.match(html, /data-gate="policy"[\s\S]*✓/);
+  assert.match(html, /data-gate="syntax"[\s\S]*✗/);
+  assert.ok(html.includes('&lt;bad&gt;') && !html.includes('<bad>'));
+  assert.ok(html.includes('2 test file(s)') && html.includes('assert &lt;1&gt;'));
+  assert.ok(html.includes('3.2s'));
+});
+
+test('proposalCard shows merge commit or failure reason', () => {
+  const base = { id: 'p', title: 't', status: 'done', kind: 'skill', effort: 'S', source: 'manual', files: [] };
+  assert.match(proposalCard({ ...base, result: { ok: true, commit: 'abcdef1234567' } }, false), /Merged as <code>abcdef1234<\/code>/);
+  assert.match(proposalCard({ ...base, status: 'failed', result: { ok: false, reason: 'tests gate failed' } }, false), /Failed: tests gate failed/);
+});

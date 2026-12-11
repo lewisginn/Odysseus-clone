@@ -464,6 +464,37 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "Model id for the fork's background self-improvement worker. Unset uses "
         "the shared background-task model chain.",
     ),
+    "ODYSSEUS_SELFIMPROVE_TARGET_BRANCH": (
+        "Model routing and providers", USER,
+        "Branch the fork's self-improvement queue fast-forwards when an approved item "
+        "passes every gate. Defaults to selfimprove/integration, created from HEAD on "
+        "first use. It must not be checked out anywhere; merging it into the branch you "
+        "run stays a manual step.",
+    ),
+    "ODYSSEUS_SELFIMPROVE_WORKTREE_DIR": (
+        "Model routing and providers", USER,
+        "Where the self-improvement queue creates its per-item git worktrees. Defaults "
+        "to selfimprove/wt under the data directory; keep it short on Windows.",
+    ),
+    "ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT": (
+        "Model routing and providers", USER,
+        "Wall-clock limit in seconds for one queued self-improvement item, from "
+        "implementation through every gate. Defaults to 1800.",
+    ),
+    "ODYSSEUS_SELFIMPROVE_TEST_TIMEOUT": (
+        "Model routing and providers", USER,
+        "Time limit in seconds for the test gate of one queued item. Defaults to 900.",
+    ),
+    "ODYSSEUS_SELFIMPROVE_MEMORY_MB": (
+        "Model routing and providers", USER,
+        "Address-space limit in MB for gate subprocesses of queued items on Linux and "
+        "macOS (Windows gets the time limit only). Defaults to 4096; 0 disables it.",
+    ),
+    "ODYSSEUS_SELFIMPROVE_TESTS": (
+        "Model routing and providers", USER,
+        "Extra test files, space-separated and relative to the repo, that the queue's "
+        "test gate always runs in addition to the ones it picks for each item.",
+    ),
     "ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE": (
         "Model routing and providers", USER,
         "Whether a feedback-driven instruction rewrite that passes the fork's evals "

@@ -125,7 +125,8 @@ export function proposalCard(p, expanded = false) {
       : `<li>${esc(title)}</li>`;
   }).join('');
   const result = p.result ? `<div style="color:${p.result.ok ? 'var(--green)' : 'var(--red)'}">`
-    + `${esc(p.result.ok ? 'Merged' : 'Failed')}: ${esc(p.result.reason || p.result.summary || '')}</div>` : '';
+    + (p.result.ok ? `Merged${p.result.commit ? ` as <code>${esc(String(p.result.commit).slice(0, 10))}</code>` : ''}`
+      : `Failed: ${esc(p.result.reason || p.result.summary || '')}`) + '</div>' : '';
   return `
     <div class="si-proposal" data-proposal="${esc(p.id)}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
@@ -144,6 +145,7 @@ export function proposalCard(p, expanded = false) {
         ${p.risks ? `<div><strong>Risks</strong><div style="white-space:pre-wrap">${esc(p.risks)}</div></div>` : ''}
         ${sources ? `<div><strong>Sources</strong><ul style="margin:2px 0 0 1em;padding:0">${sources}</ul></div>` : ''}
         ${p.branch ? `<div style="opacity:.8">Branch: <code>${esc(p.branch)}</code></div>` : ''}
+        ${gateList(p.result)}
       </div>
     </div>`;
 }
@@ -191,4 +193,24 @@ export function moveId(ids, id, delta) {
   const out = ids.slice();
   [out[i], out[j]] = [out[j], out[i]];
   return out;
+}
+
+// Per-gate report of a queue run (policy, syntax, tests, evals).
+export function gateList(result) {
+  const gates = (result && Array.isArray(result.gates)) ? result.gates : [];
+  if (!gates.length) return '';
+  const detail = d => {
+    if (d == null || d === '' || d === 'ok') return '';
+    if (Array.isArray(d)) return `<ul style="margin:2px 0 0 1em;padding:0">${d.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    if (typeof d === 'object') {
+      const head = d.targets ? `<div style="opacity:.8">${esc(d.targets.length)} test file(s)</div>` : '';
+      const body = d.output || (d.reasons && d.reasons.join('\n')) || d.summary;
+      return head + (body ? `<pre style="margin:2px 0 0;white-space:pre-wrap;max-height:12em;overflow:auto;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(typeof body === 'string' ? body : JSON.stringify(body))}</pre>` : '');
+    }
+    return `<div style="opacity:.8">${esc(d)}</div>`;
+  };
+  return `<div class="si-gates"><strong>Gates</strong>${gates.map(g => `
+    <div class="si-gate" data-gate="${esc(g.name)}" style="margin-top:4px">
+      <span style="color:${g.ok ? 'var(--green)' : 'var(--red)'}">${g.ok ? '✓' : '✗'}</span> ${esc(g.name)}${detail(g.detail)}
+    </div>`).join('')}${result.seconds != null ? `<div style="opacity:.6;margin-top:4px">${esc(result.seconds)}s</div>` : ''}</div>`;
 }

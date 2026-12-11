@@ -92,6 +92,10 @@ class ResearchRequest(BaseModel):
     focus: Optional[str] = Field(default=None, max_length=300)
 
 
+class QueueRunRequest(BaseModel):
+    max_items: Optional[int] = Field(default=None, ge=1, le=50)
+
+
 class ReorderRequest(BaseModel):
     ids: list = Field(default_factory=list, max_length=500)
 
@@ -115,6 +119,7 @@ _running_evals: Dict[str, asyncio.Task] = {}
 
 _rewrite_task: Optional[asyncio.Task] = None
 _research_task: Optional[asyncio.Task] = None
+_queue_task: Optional[asyncio.Task] = None
 
 
 def setup_selfimprove_routes() -> APIRouter:
@@ -247,6 +252,12 @@ def setup_selfimprove_routes() -> APIRouter:
 
     # -- proposals and queue (milestone 4) ---------------------------------
     pstore = get_proposal_store()
+    try:
+        # A restart mid-item leaves it 'running': fail it so the queue moves on.
+        if pstore.recover_interrupted():
+            activity.log("queue.recovered", "Marked items interrupted by a restart as failed")
+    except Exception:
+        logger.exception("Could not recover interrupted queue items")
 
     def _p(fn, *args, **kwargs):
         try:
@@ -313,8 +324,30 @@ def setup_selfimprove_routes() -> APIRouter:
 
     @router.get("/queue")
     async def get_queue():
+        from src.selfimprove.runner import runner_busy
         history = pstore.list("done,failed")[:30]
-        return {"paused": pstore.paused(), "items": pstore.queue(), "history": history}
+        return {"paused": pstore.paused(), "items": pstore.queue(), "history": history,
+                "runner_busy": runner_busy() or bool(_queue_task and not _queue_task.done())}
+
+    @router.post("/queue/run")
+    async def start_queue(req: Optional[QueueRunRequest] = None):
+        global _queue_task
+        from src.selfimprove.runner import run_queue, runner_busy
+        if runner_busy() or (_queue_task and not _queue_task.done()):
+            return {"status": "running"}
+        if pstore.paused():
+            raise HTTPException(409, "The queue is paused; resume it first")
+        max_items = req.max_items if req else None
+
+        async def _run():
+            try:
+                await run_queue(max_items=max_items)
+            except Exception:
+                logger.exception("Queue runner crashed")
+                activity.log("queue.error", "Queue runner crashed; see server log")
+
+        _queue_task = asyncio.create_task(_run())
+        return {"status": "started"}
 
     @router.post("/queue/reorder")
     async def reorder_queue(req: ReorderRequest):

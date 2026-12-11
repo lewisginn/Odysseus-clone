@@ -13,7 +13,10 @@ Rules:
 * code may only contact hosts the plan names (``localhost`` is always fine);
 * Python code may only import the standard library, the app's own packages, or
   packages already installed in this environment (so nothing needs installing);
-* network modules and ``subprocess`` need the plan to say so.
+* network modules and ``subprocess`` need the plan to say so (Python and
+  JavaScript alike);
+* loading code by a computed name (``importlib``, ``ctypes``, ``require(x)``)
+  needs the plan to say "dynamic import", since it hides imports from these checks.
 """
 
 from __future__ import annotations
@@ -34,6 +37,15 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0", "host.docker.internal
 NETWORK_MODULES = {"socket", "ssl", "http", "urllib", "requests", "httpx", "aiohttp", "websockets",
                    "websocket", "smtplib", "ftplib", "telnetlib", "paramiko", "grpc", "urllib3"}
 PROCESS_MODULES = {"subprocess", "pty", "multiprocessing"}
+# Modules that load other code by name at run time, hiding it from the import check.
+DYNAMIC_MODULES = {"importlib", "ctypes", "imp", "runpy", "pkgutil", "zipimport"}
+JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
+JS_NETWORK_MODULES = {"net", "http", "https", "http2", "dgram", "tls", "dns"}
+JS_PROCESS_MODULES = {"child_process", "worker_threads", "cluster"}
+_JS_MODULE_RE = re.compile(
+    r"""(?:\brequire\s*\(\s*|\bimport\s*\(\s*|\bfrom\s+|\bimport\s+)["'](?:node:)?([\w@/.-]+)["']""")
+_JS_FETCH_RE = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(")
+_JS_DYNAMIC_RE = re.compile(r"\b(?:require|import)\s*\(\s*(?:[^\s\"'`)]|`[^`]*\$\{)")
 
 _INSTALL_RE = re.compile(
     r"\b(?:(?:pip3?|uv|poetry|conda|pipx)\s+(?:install|add)|python\s+-m\s+pip\s+install"
@@ -141,6 +153,8 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
                 violations.append(f"{path}: reaches into the home directory, which the plan does not mention")
             if _SHELL_RE.search(text) and "subprocess" not in plan_n and "shell" not in plan_n:
                 violations.append(f"{path}: runs shell commands, which the plan does not mention")
+        if suffix in JS_SUFFIXES:
+            violations.extend(_check_js(path, text, plan_n, plan_hosts))
         if suffix != ".py":
             continue
         mods = python_imports(text)
@@ -148,6 +162,10 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
             continue  # the syntax gate reports it
         if "__import__" in mods:
             violations.append(f"{path}: dynamic __import__ is not allowed")
+        dynamic = mods & DYNAMIC_MODULES
+        if dynamic and "dynamic import" not in plan_n:
+            violations.append(f"{path}: loads code by name ({', '.join(sorted(dynamic))}), "
+                              "which the plan does not mention (say 'dynamic import')")
         for mod in sorted(mods - {"__import__"}):
             if mod in stdlib or mod in local or mod == "__future__":
                 pass
@@ -160,3 +178,30 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
             used = ", ".join(sorted(mods & PROCESS_MODULES))
             violations.append(f"{path}: starts processes ({used}) but the plan does not mention subprocess")
     return violations
+
+
+def js_modules(text: str) -> Set[str]:
+    """Top-level module names a JS file requires or imports (``node:`` prefix dropped)."""
+    out = set()
+    for name in _JS_MODULE_RE.findall(text or ""):
+        if name.startswith((".", "/")):
+            continue
+        parts = name.split("/")
+        out.add("/".join(parts[:2]) if name.startswith("@") else parts[0])
+    return out
+
+
+def _check_js(path: str, text: str, plan_n: str, plan_hosts: Set[str]) -> List[str]:
+    out: List[str] = []
+    mods = js_modules(text)
+    net = mods & JS_NETWORK_MODULES
+    if (net or _JS_FETCH_RE.search(text)) and not (plan_hosts or "network" in plan_n or "outbound" in plan_n):
+        used = ", ".join(sorted(net)) or "fetch"
+        out.append(f"{path}: uses network APIs ({used}) but the plan names no host")
+    proc = mods & JS_PROCESS_MODULES
+    if proc and "subprocess" not in plan_n:
+        out.append(f"{path}: starts processes ({', '.join(sorted(proc))}) "
+                   "but the plan does not mention subprocess")
+    if _JS_DYNAMIC_RE.search(text) and "dynamic import" not in plan_n:
+        out.append(f"{path}: loads a module from a computed name, which the plan does not mention")
+    return out

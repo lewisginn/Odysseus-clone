@@ -85,3 +85,31 @@ def test_home_dir_and_relative_paths():
     assert any("home directory" in x for x in check({MCP: "from pathlib import Path\nP = Path.home()\n"}))
     assert check({MCP: 'P = "data/fork_vcd/cache.json"\nQ = "/api/selfimprove"\n'}) == []
     assert check({SKILL: "Logs live in /var/log on Linux."}) == []     # docs are fine
+
+
+JS = "mcp_servers/fork_vcd/tool.mjs"
+
+
+def test_dynamic_python_loading_needs_the_plan():
+    for code in ("import importlib\nm = importlib.import_module('socket')\n",
+                 "import ctypes\n", "from importlib import import_module\n"):
+        assert any("loads code by name" in x for x in check({MCP: code})), code
+    assert check({MCP: "import importlib\n"}, plan="Uses a dynamic import of plugins") == []
+
+
+@pytest.mark.parametrize("code,needle", [
+    ("const cp = require('node:child_process');\n", "starts processes (child_process)"),
+    ("import { request } from 'https';\n", "network APIs (https)"),
+    ("const r = await fetch('/api/x');\n", "network APIs (fetch)"),
+    ("const m = require(name);\n", "computed name"),
+    ("const m = await import(`./${name}.js`);\n", "computed name"),
+])
+def test_js_checks(code, needle):
+    assert any(needle in x for x in check({JS: code})), check({JS: code})
+
+
+def test_js_clean_and_plan_allowed():
+    assert check({JS: "import fs from 'node:fs';\nimport { x } from './util.js';\n"}) == []
+    assert check({JS: "const cp = require('child_process');\n"}, plan="Run verilator via subprocess") == []
+    assert check({JS: "await fetch('http://localhost:11434/api/tags');\n"},
+                 plan="Talk to Ollama on localhost; no outbound network") == []

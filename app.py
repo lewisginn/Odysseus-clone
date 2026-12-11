@@ -1329,6 +1329,15 @@ async def _startup_event():
     except Exception as e:
         logger.debug(f"Built-in skill installation skipped: {e}")
 
+    # Fork: skills added by approved self-improvement items (FORK_NOTES.md).
+    try:
+        from src.selfimprove.skills import install_fork_skills
+        installed = install_fork_skills(skills_manager)
+        if installed:
+            logger.info("Installed %s fork skill file(s)", installed)
+    except Exception as e:
+        logger.warning(f"Fork skill installation skipped: {e}")
+
     try:
         import json as _json
         auth_path = AUTH_FILE

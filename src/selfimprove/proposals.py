@@ -31,7 +31,7 @@ MAX_FILES = 40
 # Where each kind may write. ``core`` may touch any listed file except the
 # protected paths below; it is the only kind that edits existing app code.
 KIND_PREFIXES = {
-    "skill": ("resources/skills/", "tests/test_fork_"),
+    "skill": ("resources/fork_skills/", "tests/test_fork_"),
     "mcp": ("mcp_servers/fork_", "tests/test_fork_"),
     "config": ("resources/selfimprove/", "static/css/selfimprove", "static/js/selfimprove/themes/",
                "tests/test_fork_"),

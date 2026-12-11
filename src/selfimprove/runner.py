@@ -54,8 +54,8 @@ Implement = Callable[[Dict[str, Any], Dict[str, Optional[str]]], Awaitable[Dict[
 Evaluate = Callable[[Dict[str, Any], Dict[str, str]], Awaitable[Dict[str, Any]]]
 
 TESTS_BY_KIND = {
-    "skill": ["tests/test_builtin_skills*.py", "tests/test_skill_format*.py",
-              "tests/test_skill_frontmatter*.py"],
+    "skill": ["tests/test_fork_selfimprove_skills.py", "tests/test_builtin_skills*.py",
+              "tests/test_skill_format*.py", "tests/test_skill_frontmatter*.py"],
     "mcp": ["tests/test_mcp_manager.py", "tests/test_mcp_common_truncate.py",
             "tests/test_mcp_dependency_compatibility.py"],
     "config": ["tests/test_fork_selfimprove_*.py"],
@@ -139,6 +139,17 @@ def ensure_target_branch(cfg: RunnerConfig) -> str:
         git(["branch", cfg.target_branch, "HEAD"], cfg.repo)
         sha = git(["rev-parse", ref], cfg.repo)
         activity.log("queue.branch", f"Created integration branch {cfg.target_branch} from HEAD")
+    else:
+        head = git(["rev-parse", "HEAD"], cfg.repo)
+        behind = sha != head and subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha, head], cwd=str(cfg.repo),
+            capture_output=True).returncode == 0
+        if behind:
+            # Nothing unmerged on it: catch up with what you run, so items are built and
+            # tested against current code. A diverged branch is left alone.
+            git(["update-ref", ref, head, sha], cfg.repo)
+            activity.log("queue.branch", f"Fast-forwarded {cfg.target_branch} to HEAD ({head[:10]})")
+            sha = head
     if cfg.target_branch in _checked_out_branches(cfg.repo):
         raise RunnerError(f"{cfg.target_branch} is checked out; the queue only merges into a branch "
                           "nobody has checked out (set ODYSSEUS_SELFIMPROVE_TARGET_BRANCH)")

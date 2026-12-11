@@ -272,7 +272,7 @@ def test_proposals_create_and_approve():
     out = _run(r"""
     state.endpoints = { status: 200, body: [{ id: 'e1' }] };
     state.proposals = [{ id: 'p1', title: 'HDL lint skill', summary: 'why', plan: '1. write SKILL.md',
-      files: ['resources/skills/dev/hdl-lint/SKILL.md'], risks: '', kind: 'skill', effort: 'S',
+      files: ['resources/fork_skills/dev/hdl-lint/SKILL.md'], risks: '', kind: 'skill', effort: 'S',
       source: 'research', status: 'pending', sources: [] }];
     await page.goto('http://fork.test/');
     await page.click('#tool-selfimprove-btn');

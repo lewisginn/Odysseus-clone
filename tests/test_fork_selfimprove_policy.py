@@ -7,7 +7,7 @@ import pytest
 from src.selfimprove.policy import check_change, hosts_in, python_imports
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+SKILL = "resources/fork_skills/dev/sv-lint/SKILL.md"
 MCP = "mcp_servers/fork_vcd/server.py"
 
 
@@ -23,7 +23,7 @@ def test_clean_change_passes():
 
 
 def test_only_approved_and_unprotected_paths():
-    v = check({SKILL: "x"}, approved=[SKILL], changed=[SKILL, "resources/skills/dev/other/SKILL.md",
+    v = check({SKILL: "x"}, approved=[SKILL], changed=[SKILL, "resources/fork_skills/dev/other/SKILL.md",
                                                         "core/auth.py"])
     assert any("other/SKILL.md: not in the approved" in x for x in v)
     assert any("core/auth.py: protected" in x for x in v)

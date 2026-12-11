@@ -39,7 +39,7 @@ HITS = {
 def _draft(**over):
     d = {"title": "SystemVerilog lint skill", "summary": "Lint HDL before simulating",
          "plan": "1. Write SKILL.md describing verilator --lint-only usage",
-         "files": ["resources/skills/dev/sv-lint/SKILL.md"], "risks": "none",
+         "files": ["resources/fork_skills/dev/sv-lint/SKILL.md"], "risks": "none",
          "effort": "S", "kind": "skill", "sources": [URL_A, "https://made-up.example/x"]}
     d.update(over)
     return d
@@ -117,9 +117,9 @@ def test_bad_drafts_are_skipped(store, tmp_path, draft, reason):
 
 def test_duplicates_and_limit(store, tmp_path):
     store.create(title="SystemVerilog Lint Skill", plan="x",
-                 files=["resources/skills/dev/a/SKILL.md"], kind="skill")
+                 files=["resources/fork_skills/dev/a/SKILL.md"], kind="skill")
     titles = ["FPGA timing report reader", "UART log decoder", "Cocotb testbench helper"]
-    drafts = [_draft()] + [_draft(title=t, files=[f"resources/skills/dev/n{i}/SKILL.md"])
+    drafts = [_draft()] + [_draft(title=t, files=[f"resources/fork_skills/dev/n{i}/SKILL.md"])
                            for i, t in enumerate(titles)]
     res = _run(R.run_research(FakeModel(["verilog lint"], drafts), _search(), store=store,
                               root=tmp_path, max_proposals=2))
@@ -152,8 +152,8 @@ def test_model_errors_are_reported(store, tmp_path):
 
 
 def test_capability_summary_reads_repo(tmp_path):
-    (tmp_path / "resources/skills/dev/sv-lint").mkdir(parents=True)
-    (tmp_path / "resources/skills/dev/sv-lint/SKILL.md").write_text("x")
+    (tmp_path / "resources/fork_skills/dev/sv-lint").mkdir(parents=True)
+    (tmp_path / "resources/fork_skills/dev/sv-lint/SKILL.md").write_text("x")
     (tmp_path / "mcp_servers/fork_vcd").mkdir(parents=True)
     (tmp_path / "mcp_servers/rag_server.py").write_text("")
     (tmp_path / "mcp_servers/__init__.py").write_text("")

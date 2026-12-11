@@ -22,7 +22,7 @@ def store():
     activity.set_session_factory(SessionLocal)
 
 
-SKILL_FILE = "resources/skills/dev/hdl-lint/SKILL.md"
+SKILL_FILE = "resources/fork_skills/dev/hdl-lint/SKILL.md"
 
 
 def _make(store, title="HDL lint skill", files=(SKILL_FILE,), kind="skill", plan="1. write skill"):

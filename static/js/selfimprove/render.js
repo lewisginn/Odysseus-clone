@@ -159,7 +159,7 @@ export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core'])
       <input name="title" placeholder="Title" maxlength="200" value="${esc(p.title || '')}" style="${FIELD_STYLE}">
       <textarea name="summary" rows="2" placeholder="What it does and why" style="${FIELD_STYLE}">${esc(p.summary || '')}</textarea>
       <textarea name="plan" rows="6" placeholder="Implementation plan" style="${FIELD_STYLE}">${esc(p.plan || '')}</textarea>
-      <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/skills/dev/my-skill/SKILL.md)" style="${FIELD_STYLE}">${esc((p.files || []).join('\n'))}</textarea>
+      <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/fork_skills/dev/my-skill/SKILL.md)" style="${FIELD_STYLE}">${esc((p.files || []).join('\n'))}</textarea>
       <textarea name="risks" rows="2" placeholder="Risks" style="${FIELD_STYLE}">${esc(p.risks || '')}</textarea>
       <div style="display:flex;gap:8px;align-items:center">
         <label>Kind <select name="kind" style="${FIELD_STYLE};width:auto">${opt(kinds, p.kind || 'skill')}</select></label>

@@ -14,7 +14,7 @@ from src.selfimprove import proposals as P
 from src.selfimprove import runner as RN
 from src.selfimprove.models import ensure_tables
 
-SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+SKILL = "resources/fork_skills/dev/sv-lint/SKILL.md"
 GOOD_SKILL = "---\nname: sv-lint\ndescription: Lint SystemVerilog\n---\n\n## Procedure\n\n1. Lint.\n"
 
 
@@ -26,11 +26,11 @@ def sh(*args, cwd):
 def repo(tmp_path):
     r = tmp_path / "repo"
     (r / "tests").mkdir(parents=True)
-    (r / "resources/skills/dev").mkdir(parents=True)
+    (r / "resources/fork_skills/dev").mkdir(parents=True)
     (r / "tests/test_builtin_skills.py").write_text(
         "from pathlib import Path\n\n"
         "def test_skills_have_frontmatter():\n"
-        "    for p in Path('resources/skills').glob('*/*/SKILL.md'):\n"
+        "    for p in Path('resources/fork_skills').glob('*/*/SKILL.md'):\n"
         "        assert p.read_text().startswith('---'), p\n")
     (r / "README.md").write_text("app\n")
     sh("git", "init", "-q", "-b", "main", cwd=r)
@@ -188,8 +188,8 @@ def test_timeout_and_checked_out_target(repo, tmp_path, store):
 
 def test_queue_runs_in_order_continues_after_failure_and_respects_pause(repo, tmp_path, store):
     a = approved(store, title="A fails")
-    b = approved(store, title="B passes", files=("resources/skills/dev/b-skill/SKILL.md",))
-    c = approved(store, title="C held", files=("resources/skills/dev/c-skill/SKILL.md",))
+    b = approved(store, title="B passes", files=("resources/fork_skills/dev/b-skill/SKILL.md",))
+    c = approved(store, title="C held", files=("resources/fork_skills/dev/c-skill/SKILL.md",))
     store.set_held(c, True)
     order = []
 
@@ -237,3 +237,19 @@ def test_config_from_env(monkeypatch):
     monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT", "60")
     cfg = RN.RunnerConfig.from_env()
     assert cfg.target_branch == "selfimprove/integration" and cfg.item_timeout == 60
+
+
+def test_integration_branch_follows_head_until_it_has_unmerged_work(repo, tmp_path, store):
+    cfg = cfg_for(repo, tmp_path)
+    first = RN.ensure_target_branch(cfg)
+    (repo / "README.md").write_text("app v2\n")
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "upstream update", cwd=repo)
+    head = sh("git", "rev-parse", "HEAD", cwd=repo)
+    assert RN.ensure_target_branch(cfg) == head != first          # caught up
+
+    pid = approved(store)
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store, cfg=cfg))
+    assert res["merged"] and res["base"] == head
+    (repo / "README.md").write_text("app v3\n")
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "another", cwd=repo)
+    assert RN.ensure_target_branch(cfg) == res["commit"]          # diverged: left alone

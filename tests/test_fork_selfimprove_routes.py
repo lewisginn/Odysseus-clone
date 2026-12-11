@@ -13,7 +13,7 @@ from core.middleware import INTERNAL_TOOL_HEADER, INTERNAL_TOOL_TOKEN
 from src.selfimprove import activity, feedback, instructions, proposals
 from src.selfimprove.models import ensure_tables
 
-SKILL = "resources/skills/dev/sv-lint/SKILL.md"
+SKILL = "resources/fork_skills/dev/sv-lint/SKILL.md"
 
 
 @pytest.fixture

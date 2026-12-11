@@ -183,8 +183,10 @@ def scratch_image(tmp_path_factory):
     d = tmp_path_factory.mktemp("img")
     (d / "root").mkdir()
     subprocess.run(["tar", "-C", str(d / "root"), "-cf", str(d / "empty.tar"), "."], check=True)
-    subprocess.run(["docker", "import", str(d / "empty.tar"), TEST_IMAGE], check=True, capture_output=True)
-    return TEST_IMAGE
+    tag = f"{TEST_IMAGE}-{os.getpid()}"      # one per xdist worker: imports must not race
+    subprocess.run(["docker", "import", str(d / "empty.tar"), tag], check=True, capture_output=True)
+    yield tag
+    subprocess.run(["docker", "rmi", "-f", tag], capture_output=True)
 
 
 def _sandbox(image):
@@ -320,3 +322,51 @@ def test_status_is_cached_and_reports_problems(tmp_path, monkeypatch):
     SB.status(cfg, now=100 + SB.STATUS_TTL + 1)
     assert len(calls) == 2
     SB._status_cache.clear()
+
+
+SMOKE_APP = '''import os, socket
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+def online():
+    try:
+        socket.create_connection(("1.1.1.1", 80), timeout=2)
+        return True
+    except OSError:
+        return False
+
+
+OFFLINE = not online()
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        # Healthy only when sandboxed: no network and a read-only checkout.
+        try:
+            open("written.txt", "w")
+            writable = True
+        except OSError:
+            writable = False
+        self.send_response(200 if OFFLINE and not writable else 500)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+HTTPServer(("127.0.0.1", int(os.environ["APP_PORT"])), H).serve_forever()
+'''
+
+
+@needs_docker
+def test_core_smoke_boot_runs_in_the_sandbox(repo, tmp_path, store, scratch_image, names):
+    cfg = RN.RunnerConfig(repo=repo, worktree_root=tmp_path / "wt", target_branch="selfimprove/integration",
+                          item_timeout=300, test_timeout=240, memory_mb=1024, python=sys.executable,
+                          sandbox=_sandbox(scratch_image))
+    pid = _approved(store, ["app.py"], "1. Write app.py: an http.server on 127.0.0.1 (network, socket, "
+                    "reads os.environ)", kind="core", title="Sandboxed app")
+    res = asyncio.run(RN.run_item(pid, implement=_impl({"app.py": SMOKE_APP}), evaluate=_evals_pass,
+                                  store=store, cfg=cfg))
+    smoke = next(g for g in res["gates"] if g["name"] == "smoke")
+    assert smoke["ok"], smoke["detail"]
+    assert res["ok"] and names and _leftovers(names) == []

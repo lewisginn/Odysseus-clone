@@ -237,13 +237,16 @@ async def _score_side(system_text: str, case: EvalCase, generate: Generate,
         reply, error = "", f"{type(exc).__name__}: {exc}"
     checks = [{"check": c, "passed": (error is None and run_check(c, reply))} for c in case.checks]
     score = None
+    judge_error = None
     if case.rubric and judge is not None and error is None:
         try:
             score = max(0.0, min(1.0, float(await judge(case.rubric, case.prompt, reply))))
         except Exception as exc:
+            judge_error = f"{type(exc).__name__}: {exc}"[:300]
             logger.warning("Judge failed on case %s: %s", case.id, exc)
     return {"reply": reply[:4000], "error": error, "checks": checks,
-            "failed": sum(1 for c in checks if not c["passed"]), "judge": score}
+            "failed": sum(1 for c in checks if not c["passed"]), "judge": score,
+            "judge_error": judge_error}
 
 
 def _mean(values: List[float]) -> Optional[float]:
@@ -288,14 +291,27 @@ async def run_eval(candidate_text: str, baseline_text: str, cases: List[EvalCase
         reasons.append(f"more failed checks ({cand_failed} vs {base_failed})")
     if cand_judge is not None and base_judge is not None and cand_judge < base_judge - JUDGE_TOLERANCE:
         reasons.append(f"judge score dropped ({cand_judge:.2f} vs {base_judge:.2f})")
+    # Rubric cases only count if the judge actually scored them. If it scored
+    # none, the run checked keywords only: say so and fail rather than pass blind.
+    judged_cases = [r for r in results if r["candidate"].get("judge_error") is not None
+                    or r["candidate"]["judge"] is not None]
+    judge_errors = [side["judge_error"] for r in results for side in (r["candidate"], r["baseline"])
+                    if side.get("judge_error")]
+    warnings = []
+    if judged_cases and not paired and not errors:
+        reasons.append(f"the judge returned no usable score ({judge_errors[0] if judge_errors else 'no reply'})")
+    elif judge_errors:
+        warnings.append(f"judge failed on {len(judge_errors)} reply(ies), e.g. {judge_errors[0]}")
 
     return {
         "passed": not reasons,
         "reasons": reasons,
+        "warnings": warnings,
         "summary": {
             "cases": len(cases), "candidate_failed_checks": cand_failed,
             "baseline_failed_checks": base_failed,
             "candidate_judge": cand_judge, "baseline_judge": base_judge,
+            "judged_pairs": len(paired), "judge_failures": len(judge_errors),
         },
         "results": results,
         "duration_s": round(time.time() - started, 2),
@@ -331,7 +347,21 @@ _JUDGE_PROMPT = (
     '{"score": <number 0..1>, "why": "<one sentence>"}.\n\n'
     "Rubric:\n{rubric}\n\nUser prompt:\n{prompt}\n\nAssistant reply:\n{reply}"
 )
-_SCORE_RE = re.compile(r'"score"\s*:\s*([0-9]*\.?[0-9]+)')
+_SCORE_RE = re.compile(r'"score"\s*:\s*"?([0-9]*\.?[0-9]+)\s*(?:/\s*(10|100))?')
+
+
+def parse_score(text: str) -> float:
+    """A 0..1 score from a judge reply. Local models often answer on a 0-10 or
+    0-100 scale ("score": 8, or "8/10"); clamping those would read as a perfect 1."""
+    m = _SCORE_RE.search(str(text or ""))
+    if not m:
+        raise ValueError("judge returned no score")
+    value = float(m.group(1))
+    if m.group(2):
+        value /= float(m.group(2))
+    elif value > 1:
+        value = value / 10 if value <= 10 else value / 100
+    return max(0.0, min(1.0, value))
 
 
 def model_judge(owner: Optional[str] = None) -> Judge:
@@ -344,9 +374,6 @@ def model_judge(owner: Optional[str] = None) -> Judge:
         out = await tracked("evals", task_llm_call_async(
             [{"role": "user", "content": content}], owner=owner, temperature=0, max_tokens=200,
             **_bg_overrides("evals")))
-        m = _SCORE_RE.search(str(out))
-        if not m:
-            raise ValueError("judge returned no score")
-        return float(m.group(1))
+        return parse_score(out)
 
     return _judge

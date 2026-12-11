@@ -41,6 +41,7 @@ test('version row escapes rationale and diff', () => {
 test('eval badge shows failure reasons', () => {
   assert.match(evalBadge({ passed: false, reasons: ['regressed cases: c1'] }), /eval failed.*regressed cases: c1/);
   assert.match(evalBadge({ passed: true, summary: { cases: 6, candidate_failed_checks: 0 } }), /6 cases/);
+  assert.match(evalBadge({ passed: true, summary: { cases: 6 }, warnings: ['judge failed on 2 reply(ies)'] }), /si-warn.*judge failed on 2/);
   assert.match(evalBadge(null), /not evaluated/);
 });
 

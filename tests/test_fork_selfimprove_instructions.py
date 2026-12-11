@@ -267,3 +267,44 @@ def test_eval_reports_missing_model_clearly():
     report = asyncio.run(evals.run_eval("new", "old", CASES, generate))
     assert not report["passed"]
     assert report["reasons"] == [evals.NO_MODEL_REASON]
+
+
+@pytest.mark.parametrize("reply,score", [
+    ('{"score": 0.7, "why": "ok"}', 0.7),
+    ('{"score": "0.6"}', 0.6),
+    ('{"score": 8, "why": "good"}', 0.8),          # 0-10 scale
+    ('{"score": 8/10}', 0.8),
+    ('{"score": 85}', 0.85),                        # 0-100 scale
+    ('{"score": 1}', 1.0),
+])
+def test_parse_score_rescales(reply, score):
+    assert evals.parse_score(reply) == pytest.approx(score)
+
+
+def test_parse_score_needs_a_score():
+    with pytest.raises(ValueError, match="no score"):
+        evals.parse_score("I'd say pretty good")
+
+
+def test_eval_fails_when_the_judge_never_scores():
+    cases = [evals.EvalCase(id="j", prompt="p", rubric="be good")]
+
+    async def judge(rubric, prompt, reply):
+        raise ValueError("judge returned no score")
+
+    report = asyncio.run(evals.run_eval("new", "old", cases, _gen({"new": "a", "old": "b"}), judge))
+    assert not report["passed"] and "no usable score" in report["reasons"][0]
+    assert report["summary"]["judge_failures"] == 2
+
+
+def test_eval_warns_when_the_judge_sometimes_fails():
+    cases = [evals.EvalCase(id="j1", prompt="p1", rubric="r"), evals.EvalCase(id="j2", prompt="p2", rubric="r")]
+
+    async def judge(rubric, prompt, reply):
+        if prompt == "p2":
+            raise ValueError("judge returned no score")
+        return 0.8
+
+    report = asyncio.run(evals.run_eval("new", "old", cases, _gen({"new": "a", "old": "b"}), judge))
+    assert report["passed"] and report["summary"]["judged_pairs"] == 1
+    assert "judge failed on 2" in report["warnings"][0]

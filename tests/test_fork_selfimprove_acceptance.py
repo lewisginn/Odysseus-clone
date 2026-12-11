@@ -78,9 +78,12 @@ def test_judge_results():
         {"id": "q", "candidate": {"error": None, "checks": [], "judge": 0.3}},
         {"id": "r", "candidate": {"error": "ConnectionError: x", "checks": [], "judge": None}},
         {"id": "s", "candidate": {"error": None, "checks": [], "judge": 0.9}},
+        {"id": "t", "candidate": {"error": None, "checks": [], "judge": None,
+                                  "judge_error": "ValueError: judge returned no score"}},
     ]}
     assert A.judge_prompt_results(report) == [
-        "p: failed contains 'v'", "q: judge score 0.30 < 0.6", "r: generation failed (ConnectionError: x)"]
+        "p: failed contains 'v'", "q: judge score 0.30 < 0.6", "r: generation failed (ConnectionError: x)",
+        "t: the judge gave no score (ValueError: judge returned no score)"]
 
 
 def test_approval_rejects_bad_checks():

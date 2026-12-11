@@ -14,8 +14,9 @@ export function evalBadge(ev) {
   const detail = ev.passed
     ? `${s.cases ?? 0} cases, ${s.candidate_failed_checks ?? 0} failed checks`
     : (ev.reasons || []).join('; ');
+  const warn = (ev.warnings || []).length ? `<span class="si-warn"> · ${esc(ev.warnings.join('; '))}</span>` : '';
   return `<span style="color:${color}">${ev.passed ? 'eval passed' : 'eval failed'}</span>`
-    + `<span class="si-muted"> · ${esc(detail)}</span>`;
+    + `<span class="si-muted"> · ${esc(detail)}</span>${warn}`;
 }
 
 // Which action buttons a version row offers. Kept pure so the promotion rules

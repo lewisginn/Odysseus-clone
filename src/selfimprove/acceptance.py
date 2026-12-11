@@ -163,7 +163,9 @@ def judge_prompt_results(report: Dict[str, Any]) -> List[str]:
         bad = [c["check"] for c in cand.get("checks", []) if not c["passed"]]
         if bad:
             problems.append(f"{r['id']}: failed " + _describe(bad))
-        if cand.get("judge") is not None and cand["judge"] < ACCEPT_JUDGE:
+        if cand.get("judge_error"):
+            problems.append(f"{r['id']}: the judge gave no score ({cand['judge_error'][:150]})")
+        elif cand.get("judge") is not None and cand["judge"] < ACCEPT_JUDGE:
             problems.append(f"{r['id']}: judge score {cand['judge']:.2f} < {ACCEPT_JUDGE}")
     return problems
 

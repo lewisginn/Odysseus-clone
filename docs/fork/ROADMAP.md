@@ -102,4 +102,4 @@ Built: `static/css/selfimprove.css` holds every size, radius and font of the Sel
 - **Tauri wrapper** pointed at `http://127.0.0.1:<port>` for a desktop window and tray. Not needed while the browser works.
 - **Native tool calling flag** for manually added Ollama endpoints (upstream #5192). Better contributed upstream than forked.
 - **Proposal de-duplication by embedding** instead of title similarity, once there are hundreds of proposals.
-- **Eval case editor** in the Instructions tab. Today, user cases go in `<data>/selfimprove/evals/*.json`.
+- ~~**Eval case editor**~~ Done: the Evals tab adds, edits and deletes your cases and switches bundled ones off (`<data>/selfimprove/evals/editor.json`).

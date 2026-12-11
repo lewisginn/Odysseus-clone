@@ -67,19 +67,147 @@ def validate_case(raw: Dict[str, Any]) -> EvalCase:
                     checks=list(checks), rubric=str(raw.get("rubric") or ""))
 
 
-def load_cases(dirs: Optional[List[str]] = None) -> List[EvalCase]:
-    cases: Dict[str, EvalCase] = {}
+def _case_files(dirs: Optional[List[str]] = None) -> List[str]:
+    """Case files in load order. The editor's file loads last, so its edits win."""
+    out: List[str] = []
     for d in dirs or [BUNDLED_EVALS_DIR, USER_EVALS_DIR]:
-        for path in sorted(glob.glob(os.path.join(d, "*.json"))):
+        files = sorted(glob.glob(os.path.join(d, "*.json")))
+        editor = [f for f in files if os.path.basename(f) == EDITOR_FILE]
+        out += [f for f in files if f not in editor] + editor
+    return out
+
+
+def _read_entries(path: str) -> List[Dict[str, Any]]:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    entries = data.get("cases", []) if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        raise ValueError("'cases' must be a list")
+    return entries
+
+
+def load_cases(dirs: Optional[List[str]] = None) -> List[EvalCase]:
+    return [c for c, _src in _load_with_source(dirs) if c is not None]
+
+
+def _load_with_source(dirs: Optional[List[str]] = None):
+    """[(case or None if disabled, source path)] after overrides, in id order of first sight."""
+    cases: Dict[str, Any] = {}
+    for path in _case_files(dirs):
+        try:
+            entries = _read_entries(path)
+        except (OSError, ValueError) as exc:
+            logger.warning("Skipping eval file %s: %s", path, exc)
+            continue
+        for raw in entries:
             try:
-                with open(path, encoding="utf-8") as f:
-                    data = json.load(f)
-                for raw in data.get("cases", []) if isinstance(data, dict) else data:
-                    case = validate_case(raw)
-                    cases[case.id] = case  # later dirs override by id
-            except (OSError, ValueError) as exc:
-                logger.warning("Skipping eval file %s: %s", path, exc)
+                if isinstance(raw, dict) and raw.get("disabled") and raw.get("id"):
+                    cases[str(raw["id"])] = (None, path)   # switched off by a later file
+                    continue
+                case = validate_case(raw)
+                cases[case.id] = (case, path)  # later files override by id
+            except ValueError as exc:
+                logger.warning("Skipping a case in %s: %s", path, exc)
     return list(cases.values())
+
+
+# -- the case editor (Self-Improve -> Evals) ----------------------------------
+# Edits from the UI go to one managed file in the user evals dir. Bundled cases
+# are never written; a case with the same id overrides one, and a
+# {"id": ..., "disabled": true} entry switches one off.
+
+EDITOR_FILE = "editor.json"
+MAX_EDITOR_CASES = 200
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+
+
+def editor_path() -> str:
+    return os.path.join(USER_EVALS_DIR, EDITOR_FILE)
+
+
+def _bundled_ids() -> Dict[str, EvalCase]:
+    return {c.id: c for c in load_cases([BUNDLED_EVALS_DIR])}
+
+
+def list_cases_detailed() -> List[Dict[str, Any]]:
+    """Every case the harness knows, with where it comes from and whether it is on."""
+    bundled = _bundled_ids()
+    editor = os.path.abspath(editor_path())
+    out = []
+    for case, path in _load_with_source():
+        source = ("editor" if os.path.abspath(path) == editor
+                  else "bundled" if os.path.dirname(os.path.abspath(path)) == os.path.abspath(BUNDLED_EVALS_DIR)
+                  else "file")
+        if case is None:
+            continue
+        out.append({**case.__dict__, "source": source, "file": os.path.basename(path),
+                    "overrides_bundled": source != "bundled" and case.id in bundled, "enabled": True})
+    shown = {c["id"] for c in out}
+    for cid, case in bundled.items():   # switched-off bundled cases stay listed, so they can come back
+        if cid not in shown:
+            out.append({**case.__dict__, "source": "bundled", "file": os.path.basename(BUNDLED_EVALS_DIR),
+                        "overrides_bundled": False, "enabled": False})
+    return out
+
+
+def _read_editor() -> List[Dict[str, Any]]:
+    try:
+        return [e for e in _read_entries(editor_path()) if isinstance(e, dict) and e.get("id")]
+    except FileNotFoundError:
+        return []
+
+
+def _write_editor(entries: List[Dict[str, Any]]) -> None:
+    os.makedirs(USER_EVALS_DIR, exist_ok=True)
+    tmp = editor_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"description": "Managed by Self-Improve -> Evals. Edit there, or by hand while the "
+                                  "app is stopped.", "cases": entries}, f, indent=2)
+    os.replace(tmp, editor_path())
+
+
+def save_case(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """Add or replace a case in the editor file (validated first)."""
+    cid = str((raw or {}).get("id") or "").strip()
+    if not _ID_RE.match(cid):
+        raise ValueError("id: letters, digits, '.', '_' or '-', up to 80 characters")
+    if len(str(raw.get("prompt") or "")) > 4000 or len(str(raw.get("rubric") or "")) > 2000:
+        raise ValueError("prompt or rubric is too long")
+    if len(raw.get("checks") or []) > 20:
+        raise ValueError("at most 20 checks per case")
+    case = validate_case({"id": cid, "prompt": raw.get("prompt"), "checks": raw.get("checks") or [],
+                          "rubric": raw.get("rubric") or ""})
+    for c in case.checks:
+        if c["type"] in ("max_chars", "min_chars"):
+            try:
+                int(c.get("value"))
+            except (TypeError, ValueError):
+                raise ValueError(f"{c['type']} needs a number") from None
+    entry = {"id": case.id, "prompt": case.prompt, "checks": case.checks, "rubric": case.rubric}
+    entries = [e for e in _read_editor() if e["id"] != cid]
+    if len(entries) >= MAX_EDITOR_CASES:
+        raise ValueError(f"at most {MAX_EDITOR_CASES} cases in the editor")
+    _write_editor(entries + [entry])
+    return entry
+
+
+def set_case_enabled(cid: str, enabled: bool) -> None:
+    """Switch a bundled case off (or back on). Editor cases are deleted instead."""
+    if cid not in _bundled_ids():
+        raise KeyError(cid)
+    entries = [e for e in _read_editor() if not (e["id"] == cid and e.get("disabled"))]
+    if not enabled:
+        entries = [e for e in entries if e["id"] != cid] + [{"id": cid, "disabled": True}]
+    _write_editor(entries)
+
+
+def delete_case(cid: str) -> None:
+    """Remove the editor's entry for an id (a bundled case it overrode comes back)."""
+    entries = _read_editor()
+    kept = [e for e in entries if e["id"] != cid]
+    if len(kept) == len(entries):
+        raise KeyError(cid)
+    _write_editor(kept)
 
 
 def run_check(check: Dict[str, Any], reply: str) -> bool:

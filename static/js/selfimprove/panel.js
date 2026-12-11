@@ -6,6 +6,7 @@
 import { makeWindowDraggable } from '../windowDrag.js';
 import { esc } from './render.js';
 import * as instructionsTab from './tabs/instructions.js';
+import * as evalsTab from './tabs/evals.js';
 import * as proposalsTab from './tabs/proposals.js';
 import * as queueTab from './tabs/queue.js';
 import * as activityTab from './tabs/activity.js';
@@ -16,7 +17,7 @@ import * as appearance from './appearance.js';
 try { appearance.apply(appearance.load()); } catch (_) { /* storage blocked */ }
 
 const MODAL_ID = 'selfimprove-modal';
-const TABS = [proposalsTab, queueTab, instructionsTab, activityTab, settingsTab];
+const TABS = [proposalsTab, queueTab, instructionsTab, evalsTab, activityTab, settingsTab];
 let current = TABS[0];
 let pollTimer = null;
 let lastStatus = null;   // survives the re-render that follows an action

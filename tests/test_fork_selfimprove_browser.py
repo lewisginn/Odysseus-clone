@@ -138,6 +138,28 @@ const HARNESS = process.argv[2];
       state.bg = b.endpoint_url ? { ...b, source: 'settings' } : { source: 'default', endpoint_url: '', model: '' };
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: state.bg }) });
     }
+    if (url.pathname === '/api/selfimprove/evals/editor') {
+      state.evals = state.evals || [
+        { id: 'direct-factual', prompt: 'Capital of Australia?', checks: [{ type: 'contains', value: 'Canberra' }],
+          rubric: '', source: 'bundled', enabled: true, overrides_bundled: false },
+      ];
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ cases: state.evals, file: '/data/selfimprove/evals/editor.json' }) });
+    }
+    if (url.pathname.startsWith('/api/selfimprove/evals/editor/')) {
+      const parts = url.pathname.split('/');
+      const cid = decodeURIComponent(parts[5]);
+      if (req.method() === 'PUT') {
+        const b = JSON.parse(req.postData());
+        state.evals = state.evals.filter(c => c.id !== cid).concat([{ id: cid, ...b, source: 'editor', enabled: true,
+          overrides_bundled: cid === 'direct-factual' }]);
+      } else if (req.method() === 'DELETE') {
+        state.evals = state.evals.filter(c => !(c.id === cid && c.source === 'editor'));
+      } else if (parts[6] === 'enabled') {
+        const b = JSON.parse(req.postData());
+        state.evals = state.evals.map(c => c.id === cid ? { ...c, enabled: b.enabled } : c);
+      }
+      return route.fulfill({ contentType: 'application/json', body: '{"ok": true}' });
+    }
     if (url.pathname === '/api/selfimprove/activity') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: state.events || [] }) });
     }
@@ -608,3 +630,40 @@ def test_appearance_presets_preview_and_apply():
     assert out["preview"] == "0px"
     assert out["saved"] is None            # previewing does not save
     assert out["afterApply"] == "sharp"
+
+
+def test_evals_tab_add_validate_toggle_delete():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="evals"]');
+    await page.waitForSelector('.si-eval-case[data-case="direct-factual"]');
+    await page.click('[data-act="ev-new"]');
+    await page.fill('#si-eval-form [name="case_id"]', 'verilog-answer');
+    await page.fill('#si-eval-form [name="prompt"]', 'What does always_ff mean?');
+    await page.fill('#si-eval-form [name="checks"]', 'contains: flip-flop\nmax_chars: lots');
+    await page.click('[data-act="ev-save"]');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent.includes('whole number'));
+    result.error = await page.textContent('#si-status');
+    await page.fill('#si-eval-form [name="checks"]', 'contains: flip-flop\nmax_chars: 600');
+    await page.click('[data-act="ev-save"]');
+    await page.waitForSelector('.si-eval-case[data-case="verilog-answer"]');
+    result.formGone = !(await page.$('#si-eval-form'));
+    await page.click('.si-eval-case[data-case="direct-factual"] [data-act="ev-off"]');
+    await page.waitForSelector('.si-eval-case[data-case="direct-factual"] [data-act="ev-on"]');
+    page.once('dialog', d => d.accept());
+    await page.click('.si-eval-case[data-case="verilog-answer"] [data-act="ev-delete"]');
+    await page.waitForFunction(() => !document.querySelector('.si-eval-case[data-case="verilog-answer"]'));
+    """)
+    assert out["error"] == "line 2: max_chars needs a whole number"
+    assert out["formGone"]
+    calls = [(c["method"], c["path"], json.loads(c["body"]) if c["body"] else None) for c in out["calls"]
+             if c["path"].startswith("/api/selfimprove/evals/editor/")]
+    assert calls == [
+        ("PUT", "/api/selfimprove/evals/editor/verilog-answer",
+         {"prompt": "What does always_ff mean?", "checks": [{"type": "contains", "value": "flip-flop"},
+                                                            {"type": "max_chars", "value": 600}], "rubric": ""}),
+        ("POST", "/api/selfimprove/evals/editor/direct-factual/enabled", {"enabled": False}),
+        ("DELETE", "/api/selfimprove/evals/editor/verilog-answer", None),
+    ]

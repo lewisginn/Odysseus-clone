@@ -10,7 +10,7 @@ its own changes.
 import asyncio
 import logging
 import secrets
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -103,6 +103,16 @@ class BgModelRequest(BaseModel):
 
 class ResearchOptionsRequest(BaseModel):
     fetch_pages: Optional[bool] = None
+
+
+class EvalCaseRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, max_length=4000)
+    checks: List[Dict[str, Any]] = Field(default_factory=list, max_length=20)
+    rubric: str = Field("", max_length=2000)
+
+
+class EnabledRequest(BaseModel):
+    enabled: bool
 
 
 class MergeRequest(BaseModel):
@@ -318,6 +328,38 @@ def setup_selfimprove_routes() -> APIRouter:
     @router.get("/evals/cases")
     async def list_cases():
         return {"cases": [c.__dict__ for c in evals_mod.load_cases()]}
+
+    # -- eval case editor -----------------------------------------------------
+    @router.get("/evals/editor")
+    async def editor_cases():
+        return {"cases": evals_mod.list_cases_detailed(), "file": evals_mod.editor_path()}
+
+    @router.put("/evals/editor/{case_id}")
+    async def editor_save(case_id: str, req: EvalCaseRequest):
+        try:
+            case = evals_mod.save_case({"id": case_id, **req.model_dump()})
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        activity.log("evals.case_saved", f"Eval case saved: {case_id}")
+        return {"case": case}
+
+    @router.delete("/evals/editor/{case_id}")
+    async def editor_delete(case_id: str):
+        try:
+            evals_mod.delete_case(case_id)
+        except KeyError:
+            raise HTTPException(404, "No editor case with that id")
+        activity.log("evals.case_deleted", f"Eval case removed: {case_id}")
+        return {"ok": True}
+
+    @router.post("/evals/editor/{case_id}/enabled")
+    async def editor_enable(case_id: str, req: EnabledRequest):
+        try:
+            evals_mod.set_case_enabled(case_id, req.enabled)
+        except KeyError:
+            raise HTTPException(404, "Only bundled cases can be switched off; delete your own instead")
+        activity.log("evals.case_toggled", f"Eval case {case_id} {'on' if req.enabled else 'off'}")
+        return {"ok": True}
 
     # -- proposals and queue (milestone 4) ---------------------------------
     pstore = get_proposal_store()

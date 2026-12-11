@@ -61,6 +61,7 @@ The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored and must 
 | 1. Runtime | Configurable LLM timeouts and a floor for local endpoints. Ollama `num_ctx` cap. | `src/constants.py`, `src/llm_core.py`, `src/model_context.py` |
 | — | First-run **Connect a model** card (no default model) | `static/js/selfimprove/firstRun.js` |
 | 2. Versioning and evals | Versioned instruction layer (diff, rationale, source, eval report). Eval harness with check types plus an LLM judge. Rollback, pin, disable. | `src/selfimprove/instructions.py`, `evals.py`, `resources/selfimprove/evals/default.json` |
+| — | Eval case editor: add, edit and delete your own cases, override or switch off bundled ones | Evals tab, `evals.py` (`editor.json` in `<data>/selfimprove/evals/`) |
 | 3. Self-rewrite | Thumbs and notes on replies, then a rewrite cycle. The draft is screened, evaluated against the live version, and promoted only if it passes (never when pinned). | `feedback.py`, `rewrite.py`, `static/js/selfimprove/feedback.js` |
 | 4. Proposals and queue | Proposal store. Approval freezes a hash of title, plan, files and kind. Reorder, hold, pause. | `proposals.py`, Proposals and Queue tabs |
 | 5. Research | Read-only research: plans queries, searches through the configured provider (SearXNG), optionally reads the top result pages (Settings, off by default), and drafts up to 3 proposals. | `research.py` |

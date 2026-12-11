@@ -325,3 +325,65 @@ export function sandboxLine(box) {
   return '<div class="si-sandbox si-warn">Gates run tests on this machine, not in a sandbox. Set '
     + '<code>ODYSSEUS_SELFIMPROVE_SANDBOX=docker</code> after building the image (FORK_NOTES: Docker sandbox).</div>';
 }
+
+// Evals tab: checks are edited as one "type: value" per line.
+export const CHECK_TYPES = ['contains', 'not_contains', 'regex', 'not_regex', 'max_chars', 'min_chars'];
+
+export function formatChecks(checks = []) {
+  return checks.map(c => `${c.type}: ${c.value ?? ''}`).join('\n');
+}
+
+export function parseChecks(text) {
+  const checks = [];
+  const errors = [];
+  String(text || '').split('\n').forEach((line, i) => {
+    if (!line.trim()) return;
+    const at = line.indexOf(':');
+    const type = (at < 0 ? line : line.slice(0, at)).trim();
+    const value = at < 0 ? '' : line.slice(at + 1).trim();
+    if (!CHECK_TYPES.includes(type)) { errors.push(`line ${i + 1}: unknown check "${type}"`); return; }
+    if (type.endsWith('_chars')) {
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < 0) { errors.push(`line ${i + 1}: ${type} needs a whole number`); return; }
+      checks.push({ type, value: n });
+      return;
+    }
+    if (!value) { errors.push(`line ${i + 1}: ${type} needs a value`); return; }
+    if (type.endsWith('regex')) {
+      try { new RegExp(value); } catch (_) { errors.push(`line ${i + 1}: bad regex`); return; }
+    }
+    checks.push({ type, value });
+  });
+  return { checks, errors };
+}
+
+export function evalCaseRow(c) {
+  const badge = c.source === 'editor' ? (c.overrides_bundled ? 'yours (overrides bundled)' : 'yours')
+    : c.source === 'bundled' ? 'bundled' : `file: ${c.file}`;
+  const btns = [`<button type="button" class="memory-toolbar-btn" data-act="ev-edit" data-id="${esc(c.id)}">Edit</button>`];
+  if (c.source === 'editor') btns.push(`<button type="button" class="memory-toolbar-btn" data-act="ev-delete" data-id="${esc(c.id)}">${c.overrides_bundled ? 'Revert' : 'Delete'}</button>`);
+  if (c.source === 'bundled') btns.push(`<button type="button" class="memory-toolbar-btn" data-act="${c.enabled ? 'ev-off' : 'ev-on'}" data-id="${esc(c.id)}">${c.enabled ? 'Switch off' : 'Switch on'}</button>`);
+  return `
+    <div class="si-eval-case si-card${c.enabled ? '' : ' si-faint'}" data-case="${esc(c.id)}">
+      <div class="si-row si-row-baseline"><strong>${esc(c.id)}</strong> <span class="si-muted">${esc(badge)}${c.enabled ? '' : ', off'}</span>
+        <span class="si-spacer"></span>${btns.join('')}</div>
+      <div class="si-prewrap">${esc(c.prompt)}</div>
+      ${(c.checks || []).length ? `<div class="si-muted"><code>${esc(formatChecks(c.checks)).replace(/\n/g, '</code> · <code>')}</code></div>` : ''}
+      ${c.rubric ? `<div class="si-muted">Judge: ${esc(c.rubric)}</div>` : ''}
+    </div>`;
+}
+
+export function evalCaseForm(c = {}) {
+  const editing = Boolean(c.id);
+  return `
+    <form id="si-eval-form" class="si-card si-card-grid" data-id="${esc(c.id || '')}">
+      <input name="case_id" class="si-field" placeholder="id, e.g. verilog-answer" maxlength="80" value="${esc(c.id || '')}"${editing ? ' readonly' : ''}>
+      <textarea name="prompt" rows="3" class="si-field" placeholder="The prompt the assistant answers">${esc(c.prompt || '')}</textarea>
+      <textarea name="checks" rows="3" class="si-field" placeholder="One check per line: contains: Canberra / max_chars: 400 / not_regex: ^Sure">${esc(formatChecks(c.checks || []))}</textarea>
+      <input name="rubric" class="si-field" placeholder="Judge rubric (optional if there are checks)" value="${esc(c.rubric || '')}">
+      <div class="si-muted">Checks: ${CHECK_TYPES.join(', ')}. ${c.source === 'bundled' ? 'Saving creates your own copy that overrides the bundled case.' : ''}</div>
+      <div class="si-row"><span class="si-spacer"></span>
+        <button type="button" class="memory-toolbar-btn" data-act="ev-cancel">Cancel</button>
+        <button type="button" class="memory-toolbar-btn active" data-act="ev-save">${editing ? 'Save' : 'Add case'}</button></div>
+    </form>`;
+}

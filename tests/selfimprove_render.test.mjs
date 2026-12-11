@@ -215,3 +215,31 @@ test('sandboxLine says where gates run', () => {
   assert.match(bad, /image &lt;x&gt; is not built/);
   assert.match(sandboxLine({ backend: 'invalid', ready: false, problem: 'bad value' }), /Sandbox not ready: bad value/);
 });
+
+import { parseChecks, formatChecks, evalCaseRow, evalCaseForm } from '../static/js/selfimprove/render.js';
+
+test('checks round-trip through the one-per-line format', () => {
+  const checks = [{ type: 'contains', value: 'Canberra' }, { type: 'max_chars', value: 400 },
+    { type: 'not_regex', value: '^\\s*(sure|great):' }];
+  assert.deepEqual(parseChecks(formatChecks(checks)), { checks, errors: [] });
+});
+
+test('parseChecks reports bad lines by number', () => {
+  const { checks, errors } = parseChecks('contains: ok\n\nmagic: x\nmax_chars: lots\nregex: (\ncontains:');
+  assert.deepEqual(checks, [{ type: 'contains', value: 'ok' }]);
+  assert.deepEqual(errors, ['line 3: unknown check "magic"', 'line 4: max_chars needs a whole number',
+    'line 5: bad regex', 'line 6: contains needs a value']);
+});
+
+test('evalCaseRow offers the right actions per source', () => {
+  const bundled = evalCaseRow({ id: 'a', prompt: '<p>', source: 'bundled', enabled: true, checks: [] });
+  assert.match(bundled, /ev-off/);
+  assert.ok(!bundled.includes('ev-delete'));
+  assert.match(bundled, /&lt;p&gt;/);
+  assert.match(evalCaseRow({ id: 'a', prompt: 'p', source: 'bundled', enabled: false }), /ev-on.*Switch on/s);
+  const mine = evalCaseRow({ id: 'm', prompt: 'p', source: 'editor', overrides_bundled: true, enabled: true });
+  assert.match(mine, /Revert/);
+  assert.ok(!mine.includes('ev-off'));
+  assert.match(evalCaseForm({ id: 'a', prompt: 'p', source: 'bundled' }), /readonly.*overrides the bundled/s);
+  assert.ok(!evalCaseForm().includes('readonly'));
+});

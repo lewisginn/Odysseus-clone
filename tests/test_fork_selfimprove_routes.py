@@ -214,3 +214,25 @@ def test_queue_reports_sandbox(env, monkeypatch):
     box = client.get("/api/selfimprove/queue").json()["sandbox"]
     assert box["backend"] == "invalid" and not box["ready"] and "must be one of" in box["problem"]
     sandbox._status_cache.clear()
+
+
+def test_eval_editor_routes(env, monkeypatch, tmp_path):
+    client, admin, _ = env
+    from src.selfimprove import evals as E
+    monkeypatch.setattr(E, "USER_EVALS_DIR", str(tmp_path / "evals"))
+    cases = client.get("/api/selfimprove/evals/editor").json()["cases"]
+    assert cases and all(c["source"] == "bundled" for c in cases)
+    first = cases[0]["id"]
+    r = client.put("/api/selfimprove/evals/editor/my-case",
+                   json={"prompt": "Q?", "checks": [{"type": "contains", "value": "x"}]})
+    assert r.status_code == 200 and r.json()["case"]["id"] == "my-case"
+    assert client.put("/api/selfimprove/evals/editor/bad id", json={"prompt": "Q", "rubric": "r"}).status_code == 400
+    assert client.put("/api/selfimprove/evals/editor/x", json={"prompt": "Q"}).status_code == 400
+    assert client.post(f"/api/selfimprove/evals/editor/{first}/enabled", json={"enabled": False}).status_code == 200
+    ids = [c["id"] for c in client.get("/api/selfimprove/evals/cases").json()["cases"]]
+    assert "my-case" in ids and first not in ids
+    assert client.post("/api/selfimprove/evals/editor/my-case/enabled", json={"enabled": False}).status_code == 404
+    assert client.delete("/api/selfimprove/evals/editor/my-case").status_code == 200
+    assert client.delete("/api/selfimprove/evals/editor/my-case").status_code == 404
+    admin["ok"] = False
+    assert client.put("/api/selfimprove/evals/editor/z", json={"prompt": "Q", "rubric": "r"}).status_code == 403

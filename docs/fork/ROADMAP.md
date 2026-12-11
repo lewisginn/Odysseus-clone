@@ -23,7 +23,7 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 
 ## 1. Harden the implementer for 14B models (done)
 
-Built: `strip_fences` drops `<think>`, up to three lines of lead-in chatter (only when a fence or SKILL.md front matter follows, so a file that starts `ok = 1` keeps its line), the outer fence and trailing commentary; a failed precheck is retried once with the error. Model JSON (rewrite drafts, research) is read with a tolerant scan, so prose with braces around the JSON no longer breaks it. Still open: table cases from real 14B replies once step 0 has produced some.
+Built: `strip_fences` drops `<think>`, up to three lines of lead-in chatter (only when a fence or SKILL.md front matter follows, so a file that starts `ok = 1` keeps its line), the outer fence and trailing commentary; a failed precheck is retried once with the error. The implementer rewrites whole files, so it refuses files over 12k characters, sizes each reply's token budget to the file (3000 to 8000 tokens), and fails an item whose rewrite shrinks a file by more than half unless the plan says it removes code. Eval and judge replies are graded with `<think>` reasoning removed. Model JSON (rewrite drafts, research) is read with a tolerant scan, so prose with braces around the JSON no longer breaks it. Still open: table cases from real 14B replies once step 0 has produced some.
 
 
 **Why.** Local models add chatter ("Here is the file:") around file contents. Every chatty reply fails the syntax gate, so the queue fails for format reasons rather than substance.

@@ -51,6 +51,11 @@ export async function render(el) {
       ${Object.keys(jobs).length ? `<div class="si-muted">Per job (optional): give one job its own model, e.g. a stronger
         coder for the queue implementer and a small fast model for research.</div>
       <div id="si-jobs" class="si-col">${Object.entries(jobs).map(([j, c]) => jobRow(j, c)).join('')}</div>` : ''}
+      <div style="margin-top:6px"><strong>Research</strong></div>
+      <label class="si-row"><input type="checkbox" data-act="research-fetch"${(settings.research || {}).fetch_pages ? ' checked' : ''}>
+        Read the top result pages, not only search snippets</label>
+      <div class="si-muted">Better proposals, at the cost of up to 6 page downloads per run. Pages are fetched read-only from
+        public addresses, size-capped, and given to the model as untrusted text.</div>
       <div style="margin-top:6px"><strong>Automation</strong></div>
       <div style="opacity:.9">Scheduled tasks that run self-improvement while you are away. They appear in Tasks
         like any other, and nothing they do changes the app without your approval.</div>
@@ -128,6 +133,12 @@ export async function onAction(act, _id, el, ctx) {
   if (act === 'look-reset') {
     appearance.reset();
     ctx.setStatus('Appearance reset.');
+    return true;
+  }
+  if (act === 'research-fetch') {
+    const box = el.querySelector('[data-act="research-fetch"]');
+    const res = await api('/settings/research', { method: 'PUT', body: { fetch_pages: box.checked } });
+    ctx.setStatus(res.research.fetch_pages ? 'Research will read result pages.' : 'Research will use snippets only.');
     return true;
   }
   if (act === 'job-save' || act === 'job-clear') {

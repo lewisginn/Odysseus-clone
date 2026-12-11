@@ -39,11 +39,14 @@ async def run_rewrite(owner: Optional[str] = None, *, min_items: Optional[int] =
 
 async def run_research(owner: Optional[str] = None, *, focus: Optional[str] = None,
                        model: Optional[str] = None, endpoint_url: Optional[str] = None,
-                       search=None) -> Dict[str, Any]:
+                       search=None, fetch=None) -> Dict[str, Any]:
     from src.selfimprove import research as research_mod
+
+    if fetch is None and research_mod.get_options()["fetch_pages"]:
+        fetch = research_mod.web_fetch()
 
     complete = rewrite_mod.model_complete(owner, max_tokens=3000, job="research",
                                           override_model=model, override_url=endpoint_url)
     result = await research_mod.run_research(complete, search or research_mod.web_search(),
-                                             focus=focus)
+                                             focus=focus, fetch=fetch)
     return result.as_dict()

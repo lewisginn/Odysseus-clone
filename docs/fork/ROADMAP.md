@@ -55,16 +55,17 @@ Built: the `mcp` gate (handshake, tool list, schema checks). Still open: calling
 - **Core:** boot the worktree app on a free port (sandboxed, with its own data dir) and run a smoke script: `/health`, log in, one chat turn against the background model, `/api/selfimprove/queue`. Fail on any 5xx.
 - A proposal can declare **acceptance checks** in its plan (a fenced `checks` block with eval-case JSON). The runner appends those to the eval cases for that item. You approve them along with the plan.
 
-## 4. Deep research instead of search snippets
+## 4. Deep research instead of search snippets (page reading done)
 
-**Why.** Research reads only titles and snippets. That's cheap and safe, but shallow.
+Built: Settings → Research → "Read the top result pages" (off by default). When on,
+research fetches the top 2 results per query, at most 6 pages a run, through
+upstream's `fetch_webpage_content` (GET only, public addresses only, size-capped,
+cached), and gives up to 3000 characters of each to the model as untrusted context.
+Only search-result URLs are fetched, and proposals may still cite only those URLs.
+Every run logs `research.fetched` with the URLs.
 
-**Approach.**
-- Fetch up to 3 top pages per query with upstream's `fetch_webpage_content` (GET only, with its size caps).
-- Pass the text as untrusted context.
-- Keep the URL allowlist rule: proposals may cite only fetched or searched URLs.
-- Make page fetching a setting, off by default, because it adds outbound GETs.
-- Later, optionally hand a focus to upstream's `DeepResearcher` for one deep dive per week.
+Still open: optionally hand a focus to upstream's `DeepResearcher` for one deep dive
+per week.
 
 ## 5. Merge-to-running-branch button (done)
 

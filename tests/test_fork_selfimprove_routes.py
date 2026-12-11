@@ -192,3 +192,13 @@ def test_bg_model_settings_routes(env, monkeypatch):
     admin["ok"] = False
     assert client.put("/api/selfimprove/settings/bg-model", json={}).status_code == 403
     assert client.put("/api/selfimprove/settings/bg-model/jobs/evals", json={}).status_code == 403
+
+
+def test_research_options_route(env):
+    client, admin, _ = env
+    assert client.get("/api/selfimprove/settings").json()["research"] == {"fetch_pages": False}
+    r = client.put("/api/selfimprove/settings/research", json={"fetch_pages": True})
+    assert r.status_code == 200 and r.json()["research"]["fetch_pages"] is True
+    assert client.get("/api/selfimprove/settings").json()["research"]["fetch_pages"] is True
+    admin["ok"] = False
+    assert client.put("/api/selfimprove/settings/research", json={"fetch_pages": False}).status_code == 403

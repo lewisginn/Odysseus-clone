@@ -105,7 +105,7 @@ export function open(tabId) {
     if (e.target === modal) { close(); return; }
     const tabBtn = e.target.closest('button[data-tab]');
     if (tabBtn) { switchTab(tabBtn.dataset.tab); return; }
-    const btn = e.target.closest('button[data-act]');
+    const btn = e.target.closest('button[data-act], input[type="checkbox"][data-act]');
     if (!btn) return;
     lastStatus = null;
     try {

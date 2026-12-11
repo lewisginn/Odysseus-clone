@@ -101,6 +101,10 @@ class BgModelRequest(BaseModel):
     model: str = Field("", max_length=200)
 
 
+class ResearchOptionsRequest(BaseModel):
+    fetch_pages: Optional[bool] = None
+
+
 class MergeRequest(BaseModel):
     head: str = Field(..., min_length=40, max_length=40)
 
@@ -202,8 +206,13 @@ def setup_selfimprove_routes() -> APIRouter:
     # -- background-worker model (milestone 7) ------------------------------
     @router.get("/settings")
     async def get_settings():
-        from src.selfimprove import bgmodel
-        return bgmodel.all_config()
+        from src.selfimprove import bgmodel, research
+        return {**bgmodel.all_config(), "research": research.get_options()}
+
+    @router.put("/settings/research")
+    async def put_research_options(req: ResearchOptionsRequest):
+        from src.selfimprove import research
+        return {"research": research.set_options(fetch_pages=req.fetch_pages)}
 
     @router.put("/settings/bg-model/jobs/{job}")
     async def put_job_model(job: str, req: BgModelRequest):

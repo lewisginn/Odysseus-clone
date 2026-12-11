@@ -112,7 +112,11 @@ const HARNESS = process.argv[2];
         const own = (state.jobs || {})[j];
         jobs[j] = own ? { label: j, ...own, source: 'job' } : { label: j, ...bg };
       }
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: bg, jobs, health: state.health || null }) });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: bg, jobs, health: state.health || null, research: state.research || { fetch_pages: false } }) });
+    }
+    if (url.pathname === '/api/selfimprove/settings/research' && req.method() === 'PUT') {
+      state.research = JSON.parse(req.postData());
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ research: state.research }) });
     }
     if (url.pathname.startsWith('/api/selfimprove/settings/bg-model/jobs/') && req.method() === 'PUT') {
       const job = url.pathname.split('/').pop();
@@ -554,3 +558,23 @@ def test_settings_tab_job_models_and_health():
             if "/settings/bg-model/jobs/" in c["path"]]
     assert puts == [("implement", {"endpoint_url": "http://localhost:11434/v1", "model": "coder:14b"}),
                     ("implement", {"endpoint_url": "", "model": ""})]
+
+
+def test_settings_research_page_reading_toggle():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('[data-act="research-fetch"]');
+    result.before = await page.isChecked('[data-act="research-fetch"]');
+    await page.click('text=Read the top result pages');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent.includes('read result pages'));
+    result.after = await page.isChecked('[data-act="research-fetch"]');
+    await page.click('[data-act="research-fetch"]');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent.includes('snippets only'));
+    result.final = await page.isChecked('[data-act="research-fetch"]');
+    """)
+    assert out["before"] is False and out["after"] is True and out["final"] is False
+    puts = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/selfimprove/settings/research"]
+    assert puts == [{"fetch_pages": True}, {"fetch_pages": False}]

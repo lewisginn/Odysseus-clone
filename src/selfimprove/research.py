@@ -37,6 +37,7 @@ from src.selfimprove.proposals import (
 from src.selfimprove.rewrite import screen_candidate
 
 Complete = Callable[[List[Dict[str, Any]]], Awaitable[str]]
+Fetch = Callable[[str], Awaitable[Optional[str]]]
 Search = Callable[[str], Awaitable[List[Dict[str, Any]]]]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -45,6 +46,14 @@ RESULTS_PER_QUERY = 5
 MAX_PROPOSALS = 3
 DUPLICATE_RATIO = 0.8
 SNIPPET_CHARS = 400
+# Optional page reading (Settings -> Research). Off by default: it adds
+# outbound GETs. Only search-result URLs are fetched, through upstream's
+# fetcher, which refuses private addresses and caps the download size.
+FETCH_PER_QUERY = 2
+MAX_FETCHES = 6
+PAGE_CHARS = 3000
+OPTIONS_KEY = "research_options"
+DEFAULT_OPTIONS = {"fetch_pages": False}
 REVIEW_NOTE = "Drafted by background research from web results. Check the sources before approving."
 
 _QUERY_SYSTEM = (
@@ -127,6 +136,8 @@ def build_draft_messages(summary: Dict[str, Any],
         for h in hits:
             lines.append(f"- {h.get('title', '')}\n  {h.get('url', '')}\n  "
                          f"{str(h.get('snippet', ''))[:SNIPPET_CHARS]}")
+            if h.get("page"):
+                lines.append("  Page text (excerpt):\n  " + str(h["page"])[:PAGE_CHARS].replace("\n", "\n  "))
     return [
         {"role": "system", "content": _DRAFT_SYSTEM},
         {"role": "user", "content": "What the app has now:\n" + json.dumps(summary, indent=1)},
@@ -204,7 +215,8 @@ async def run_research(complete: Complete, search: Search, *,
                        store: Optional[ProposalStore] = None,
                        focus: Optional[str] = None,
                        root: Path = REPO_ROOT,
-                       max_proposals: int = MAX_PROPOSALS) -> ResearchResult:
+                       max_proposals: int = MAX_PROPOSALS,
+                       fetch: Optional[Fetch] = None) -> ResearchResult:
     store = store or get_proposal_store()
     existing = store.titles()
     summary = capability_summary(root, existing, focus)
@@ -236,6 +248,9 @@ async def run_research(complete: Complete, search: Search, *,
         activity.log("research.error", "Search returned no results; is a search provider configured?",
                      detail={"queries": queries})
         return ResearchResult("error", "search returned no results", queries)
+
+    if fetch is not None:
+        await _read_pages(results, fetch)
 
     allowed = {h["url"] for hits in results.values() for h in hits}
     try:
@@ -270,6 +285,62 @@ async def run_research(complete: Complete, search: Search, *,
     activity.log("research.done", f"Research finished: {msg}",
                  detail={"queries": queries, "skipped": skipped})
     return ResearchResult(status, msg, queries, created, skipped)
+
+
+async def _read_pages(results: Dict[str, List[Dict[str, Any]]], fetch: Fetch) -> None:
+    """Attach page text to the top hits of each query, in place. Failures are skipped."""
+    seen: set = set()
+    fetched = failed = 0
+    for hits in results.values():
+        for h in hits[:FETCH_PER_QUERY]:
+            if fetched + failed >= MAX_FETCHES:
+                break
+            if h["url"] in seen:
+                continue
+            seen.add(h["url"])
+            try:
+                text = await fetch(h["url"])
+            except Exception:
+                text = None
+            if text and text.strip():
+                h["page"] = " ".join(text.split())[:PAGE_CHARS]
+                fetched += 1
+            else:
+                failed += 1
+    activity.log("research.fetched", f"Read {fetched} page(s), {failed} failed",
+                 detail={"urls": sorted(seen)})
+
+
+def get_options() -> Dict[str, Any]:
+    try:
+        saved = get_proposal_store().get_setting(OPTIONS_KEY) or {}
+    except Exception:
+        saved = {}
+    return {**DEFAULT_OPTIONS, **{k: bool(v) for k, v in saved.items() if k in DEFAULT_OPTIONS}}
+
+
+def set_options(**values: Any) -> Dict[str, Any]:
+    opts = get_options()
+    for k, v in values.items():
+        if k in DEFAULT_OPTIONS and v is not None:
+            opts[k] = bool(v)
+    get_proposal_store().set_setting(OPTIONS_KEY, opts)
+    activity.log("settings.research", "Research reads result pages" if opts["fetch_pages"]
+                 else "Research uses search snippets only")
+    return opts
+
+
+def web_fetch(timeout: int = 10) -> Fetch:
+    """GET one search-result page through upstream's fetcher (public addresses only, size-capped)."""
+    async def _fetch(url: str) -> Optional[str]:
+        from src.interactive_gate import wait_for_interactive_quiet
+        from services.search.content import fetch_webpage_content
+
+        await wait_for_interactive_quiet("selfimprove research fetch")
+        res = await asyncio.to_thread(fetch_webpage_content, url, timeout)
+        return res.get("content") if res and res.get("success") else None
+
+    return _fetch
 
 
 def web_search(count: int = RESULTS_PER_QUERY) -> Search:

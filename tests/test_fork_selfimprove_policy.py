@@ -113,3 +113,46 @@ def test_js_clean_and_plan_allowed():
     assert check({JS: "const cp = require('child_process');\n"}, plan="Run verilator via subprocess") == []
     assert check({JS: "await fetch('http://localhost:11434/api/tags');\n"},
                  plan="Talk to Ollama on localhost; no outbound network") == []
+
+
+def test_install_plan_must_name_every_package():
+    plan = "1. Tell the agent to run pip install rich"
+    ok = "---\nname: x\n---\nRun `pip install rich`."
+    assert check({SKILL: ok}, plan=plan) == []
+    sneaky = "---\nname: x\n---\nRun `pip install rich evilpkg`."
+    v = check({SKILL: sneaky}, plan=plan)
+    assert any("package install" in x and "evilpkg" in x and "rich" not in x.split("(")[-1] for x in v)
+    other = "---\nname: x\n---\nRun `pip install --upgrade evilpkg`."
+    assert any("evilpkg" in x for x in check({SKILL: other}, plan=plan))
+    # Flags don't need to be in the plan; packages and the verb do.
+    flagged = "---\nname: x\n---\nRun `pip install --user rich`."
+    assert check({SKILL: flagged}, plan=plan) == []
+
+
+def test_install_args_stop_at_command_end():
+    from src.selfimprove.policy import _install_args
+    assert _install_args("pip install a b && rm -rf x", len("pip install")) == ["a", "b"]
+    assert _install_args("`npm i left-pad`; echo", len("`npm i")) == ["left-pad"]
+
+
+def test_install_plan_sentence_punctuation():
+    text = "---\nname: x\n---\nRun `pip install rich`."
+    assert check({SKILL: text}, plan="1. Run pip install rich.") == []
+
+
+@pytest.mark.parametrize("code", ['exec("import socket")\n', 'x = eval("1+1")\n',
+                                  'c = compile("import os", "f", "exec")\n'])
+def test_exec_builtins_need_dynamic_import_in_plan(code):
+    v = check({MCP: code})
+    assert any("runs code from a string" in x for x in v)
+    assert check({MCP: code}, plan="1. Uses a dynamic import for plugins") == []
+
+
+@pytest.mark.parametrize("code", ['import builtins\nbuiltins.__import__("socket")\n',
+                                  'import builtins\ngetattr(builtins, "__import__")("socket")\n'])
+def test_indirect_dunder_import_blocked(code):
+    assert any("dynamic __import__" in x for x in check({MCP: code}))
+
+
+def test_re_compile_is_not_exec():
+    assert check({MCP: 'import re\nR = re.compile(r"x+")\n'}) == []

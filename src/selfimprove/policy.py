@@ -9,7 +9,7 @@ Rules:
 
 * only the approved files may change, and never a protected path;
 * package installs (pip, npm, apt, winget, ...) are blocked unless the approved
-  plan contains the same command;
+  plan names the same install command and every package it installs;
 * code may only contact hosts the plan names (``localhost`` is always fine);
 * Python code may only import the standard library, the app's own packages, or
   packages already installed in this environment (so nothing needs installing);
@@ -39,6 +39,9 @@ NETWORK_MODULES = {"socket", "ssl", "http", "urllib", "requests", "httpx", "aioh
 PROCESS_MODULES = {"subprocess", "pty", "multiprocessing"}
 # Modules that load other code by name at run time, hiding it from the import check.
 DYNAMIC_MODULES = {"importlib", "ctypes", "imp", "runpy", "pkgutil", "zipimport"}
+# Builtins that run code from a string, which hides its imports the same way.
+EXEC_BUILTINS = {"exec", "eval", "compile"}
+EXEC_MARKER = "<exec>"
 JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
 JS_NETWORK_MODULES = {"net", "http", "https", "http2", "dgram", "tls", "dns"}
 JS_PROCESS_MODULES = {"child_process", "worker_threads", "cluster"}
@@ -112,6 +115,12 @@ def python_imports(text: str) -> Optional[Set[str]]:
             mods.add(node.module.split(".")[0])
         elif isinstance(node, ast.Call) and getattr(node.func, "id", None) == "__import__":
             mods.add("__import__")
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in EXEC_BUILTINS:
+            mods.add(EXEC_MARKER)
+        elif isinstance(node, ast.Attribute) and node.attr == "__import__":
+            mods.add("__import__")
+        elif isinstance(node, ast.Constant) and node.value == "__import__":
+            mods.add("__import__")      # getattr(builtins, "__import__")
     return mods
 
 
@@ -139,8 +148,9 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
         path = normalize_path(raw)
         suffix = Path(path).suffix.lower()
         for m in _INSTALL_RE.finditer(text):
-            if _norm(m.group(0)) not in plan_n:
-                violations.append(f"{path}: package install not in the plan ({m.group(0)!r})")
+            missing = install_not_in_plan(m.group(0), _install_args(text, m.end()), plan_n)
+            if missing:
+                violations.append(f"{path}: package install not in the plan ({missing!r})")
         if suffix in CODE_SUFFIXES:
             for host in sorted(hosts_in(text)):
                 if not _host_allowed(host, plan_hosts):
@@ -162,11 +172,14 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
             continue  # the syntax gate reports it
         if "__import__" in mods:
             violations.append(f"{path}: dynamic __import__ is not allowed")
+        if EXEC_MARKER in mods and "dynamic import" not in plan_n:
+            violations.append(f"{path}: runs code from a string (exec/eval/compile), "
+                              "which the plan does not mention (say 'dynamic import')")
         dynamic = mods & DYNAMIC_MODULES
         if dynamic and "dynamic import" not in plan_n:
             violations.append(f"{path}: loads code by name ({', '.join(sorted(dynamic))}), "
                               "which the plan does not mention (say 'dynamic import')")
-        for mod in sorted(mods - {"__import__"}):
+        for mod in sorted(mods - {"__import__", EXEC_MARKER}):
             if mod in stdlib or mod in local or mod == "__future__":
                 pass
             elif mod not in installed:
@@ -178,6 +191,32 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
             used = ", ".join(sorted(mods & PROCESS_MODULES))
             violations.append(f"{path}: starts processes ({used}) but the plan does not mention subprocess")
     return violations
+
+
+_ARGS_END_RE = re.compile(r"[\n`'\";|&)<>]")
+_PLAN_WORD_SPLIT = re.compile(r"[\s`'\",;()]+")
+
+
+def _install_args(text: str, start: int) -> List[str]:
+    """The package arguments after an install verb, up to the end of that command."""
+    rest = text[start:start + 300]
+    end = _ARGS_END_RE.search(rest)
+    words = (rest[:end.start()] if end else rest).split()
+    return [w for w in words if not w.startswith("-")]
+
+
+def install_not_in_plan(verb: str, args: List[str], plan_n: str) -> str:
+    """'' if the plan names this install verb and every package it installs; else what is missing.
+
+    Only the verb used to be checked, so a plan allowing ``pip install rich``
+    let ``pip install anything`` through.
+    """
+    verb_n = _norm(verb)
+    if verb_n not in plan_n:
+        return " ".join([verb.strip(), *args])
+    plan_words = {w.strip(".:!?") for w in _PLAN_WORD_SPLIT.split(plan_n)}
+    missing = [a for a in args if a.lower().strip(".:!?") not in plan_words]
+    return " ".join([verb.strip(), *missing]) if missing else ""
 
 
 def js_modules(text: str) -> Set[str]:

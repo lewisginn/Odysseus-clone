@@ -295,10 +295,57 @@ KIND_EXAMPLES = {
 }
 
 
-def strip_fences(text: str) -> str:
+_CHATTER_RE = re.compile(
+    r"^(?:sure|okay|ok|certainly|of course|here(?:'s| is| are)|below is|the (?:complete|full|updated))\b.*$",
+    re.I)
+_FENCE_LINE_RE = re.compile(r"^\s*```[\w.+-]*\s*$")
+
+
+def strip_fences(text: str, path: str = "") -> str:
+    """Reduce a model reply to just the file: drop <think>, leading chatter
+    ("Here is the file:"), an outer code fence and commentary after it."""
     text = re.sub(r"<think>.*?</think>", "", str(text or ""), flags=re.S).strip("\n")
-    m = _FENCE_RE.match(text)
-    return (m.group(1) if m else text).rstrip() + "\n"
+    lines = text.split("\n")
+    dropped = 0
+    while lines and dropped < 3 and (not lines[0].strip() or _CHATTER_RE.match(lines[0].strip())):
+        lines.pop(0)
+        dropped += 1
+    if lines and _FENCE_LINE_RE.match(lines[0]):
+        closes = [i for i, line in enumerate(lines) if i > 0 and line.strip() == "```"]
+        if closes:
+            # The last bare fence closes the outer block, so fences inside a
+            # markdown file survive; anything after it is commentary.
+            lines = lines[1:closes[-1]]
+    if Path(path).name == "SKILL.md" and lines and lines[0].strip() != "---":
+        head = [i for i, line in enumerate(lines[:6]) if line.strip() == "---"]
+        if head:
+            lines = lines[head[0]:]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def precheck(path: str, text: str) -> Optional[str]:
+    """Cheap in-process check of one file (parse only, nothing is executed)."""
+    from services.memory.skill_format import parse_frontmatter
+
+    if path.endswith(".py"):
+        try:
+            compile(text, path, "exec", dont_inherit=True)
+        except SyntaxError as exc:
+            return f"SyntaxError: {exc.msg} (line {exc.lineno})"
+    elif path.endswith(".json"):
+        try:
+            json.loads(text)
+        except ValueError as exc:
+            return f"invalid JSON: {exc}"
+    elif Path(path).name == "SKILL.md":
+        fm, body = parse_frontmatter(text)
+        folder = Path(path).parent.name
+        if fm.get("name") != folder or not fm.get("description"):
+            return (f"SKILL.md must start with '---' frontmatter containing name: {folder} "
+                    "and description:, then '---', then the body")
+        if not body.strip():
+            return "SKILL.md has no body after the frontmatter"
+    return None
 
 
 def build_impl_messages(proposal: Dict[str, Any], path: str, current: Optional[str],
@@ -327,8 +374,18 @@ def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Im
             example = (repo / example_path).read_text(encoding="utf-8", errors="replace")
         written: Dict[str, str] = {}
         for path in proposal["files"]:
-            reply = await complete(build_impl_messages(proposal, path, current.get(path), written, example))
-            written[path] = strip_fences(reply)
+            messages = build_impl_messages(proposal, path, current.get(path), written, example)
+            text = strip_fences(await complete(messages), path)
+            problem = precheck(path, text)
+            if problem:
+                # One repair attempt with the error; the gates still decide.
+                messages = messages + [
+                    {"role": "assistant", "content": text},
+                    {"role": "user", "content": f"That file has a problem: {problem}. Reply with the "
+                                                f"complete corrected contents of {path} only."},
+                ]
+                text = strip_fences(await complete(messages), path)
+            written[path] = text
         return written
 
     return implement

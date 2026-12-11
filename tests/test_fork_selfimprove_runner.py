@@ -253,3 +253,51 @@ def test_integration_branch_follows_head_until_it_has_unmerged_work(repo, tmp_pa
     (repo / "README.md").write_text("app v3\n")
     sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "another", cwd=repo)
     assert RN.ensure_target_branch(cfg) == res["commit"]          # diverged: left alone
+
+
+SKILL_WITH_FENCE = GOOD_SKILL + "\n```bash\nverilator --lint-only top.sv\n```\n"
+
+
+@pytest.mark.parametrize("reply,path,expected", [
+    ("plain", "a.py", "plain\n"),
+    ("<think>x</think>```markdown\nhello\n```", "a.md", "hello\n"),
+    ("Here is the file:\n```python\nx = 1\n```\nThis sets x.", "a.py", "x = 1\n"),
+    ("Sure! Here's the complete file.\n\n```\nx = 1\n```", "a.py", "x = 1\n"),
+    ("```markdown\n" + SKILL_WITH_FENCE + "```\nLet me know!", SKILL, SKILL_WITH_FENCE),
+    (SKILL_WITH_FENCE, SKILL, SKILL_WITH_FENCE),                     # inner fence untouched
+    ("Below is the skill\n" + GOOD_SKILL, SKILL, GOOD_SKILL),
+    ("The SKILL.md for sv-lint\n\n" + GOOD_SKILL, SKILL, GOOD_SKILL),
+])
+def test_strip_fences_cases(reply, path, expected):
+    assert RN.strip_fences(reply, path) == expected
+
+
+def test_precheck():
+    assert RN.precheck("a.py", "x = 1\n") is None
+    assert "SyntaxError" in RN.precheck("a.py", "def (:\n")
+    assert "JSON" in RN.precheck("a.json", "{nope")
+    assert RN.precheck(SKILL, GOOD_SKILL) is None
+    assert "name: sv-lint" in RN.precheck(SKILL, GOOD_SKILL.replace("sv-lint", "other"))
+    assert RN.precheck("README.md", "anything") is None
+
+
+def test_model_implementer_repairs_once(monkeypatch, tmp_path):
+    import src.selfimprove.rewrite as rewrite
+    replies = ["Here you go:\n```python\ndef broken(:\n```", "```python\ndef fixed():\n    return 1\n```",
+               "```python\nstill = (\n```", "```python\nalso = (broken\n```"]
+    seen = []
+
+    def fake_model_complete(owner=None, **kw):
+        async def complete(messages):
+            seen.append(messages)
+            return replies.pop(0)
+        return complete
+
+    monkeypatch.setattr(rewrite, "model_complete", fake_model_complete)
+    impl = RN.model_implementer(repo=tmp_path)
+    proposal = {"title": "t", "kind": "core", "plan": "p", "summary": "", "files": ["a.py", "b.py"]}
+    out = run(impl(proposal, {"a.py": None, "b.py": None}))
+    assert out["a.py"] == "def fixed():\n    return 1\n"
+    assert out["b.py"] == "also = (broken\n"          # one retry only; the syntax gate will fail it
+    assert len(seen) == 4
+    assert "SyntaxError" in seen[1][-1]["content"] and seen[1][-2]["role"] == "assistant"

@@ -38,6 +38,14 @@ Based on upstream `main` @ `9d0d3720`, harness version 0.20.19. All fork work is
    powershell -ExecutionPolicy Bypass -File .\launch-windows.ps1
    ```
 
+   Then, in a second window, check the setup. It changes nothing; each warning prints its fix:
+
+   ```bash
+   powershell -ExecutionPolicy Bypass -File .\scripts\fork_doctor.ps1
+   ```
+
+   It checks git long paths, the venv, `.env` auth settings, the timeout floor, that `ODYSSEUS_OLLAMA_NUM_CTX` matches `OLLAMA_CONTEXT_LENGTH`, that Ollama answers and how much of the loaded model is on the GPU, SearXNG, and the Docker sandbox.
+
 5. Connect a model. With no model, chat shows a **Connect a model** card that links to `/setup` and to Settings → Add Models. For Ollama, use `http://localhost:11434/v1`. Pick whichever model you like.
 
 6. Open the sidebar, then **Self-Improve**:

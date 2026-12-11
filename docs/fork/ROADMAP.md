@@ -6,7 +6,7 @@ What's left after milestones 1–7, in the order I'd do it. Each item has the re
 
 Nothing below matters until the pipeline has run against a real model. Checklist:
 
-1. Pull `claude/selfimprove`, set `.env` and `OLLAMA_CONTEXT_LENGTH` (see the `FORK_NOTES.md` quick start), and launch.
+1. Pull `claude/selfimprove`, set `.env` and `OLLAMA_CONTEXT_LENGTH` (see the `FORK_NOTES.md` quick start), and launch. Run `scripts\fork_doctor.ps1` and clear its FAILs; it also shows whether the model fits entirely in VRAM.
 2. **Connect a model.** Confirm the Connect a model card appears with no model and disappears once one is added.
 3. **Cold load.** Stop Ollama, start it, and send a chat message. The first reply should arrive and not time out at 30 s. If it does time out, raise `ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT`.
 4. **Instructions → New version.** Write a short layer and click Evaluate. Record:

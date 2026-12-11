@@ -496,13 +496,12 @@ def mcp_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig, timeout: flo
 # /api/health, then GET a few routes. Any 5xx, an early exit or no health in
 # time fails. Prints one JSON line.
 _SMOKE_DRIVER = r"""
-import json, os, socket, subprocess, sys, time, urllib.error, urllib.request
+import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 boot_timeout = float(sys.argv[1])
 paths = json.loads(sys.argv[2])
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
-data = os.path.join(os.environ.get("TMPDIR") or "/tmp", "odysseus-smoke-%d" % port)
-os.makedirs(data, exist_ok=True)
+data = tempfile.mkdtemp(prefix="odysseus-smoke-")
 env = dict(os.environ, APP_BIND="127.0.0.1", APP_PORT=str(port), AUTH_ENABLED="true",
            LOCALHOST_BYPASS="false", ODYSSEUS_DATA_DIR=data, NO_PROXY="*", no_proxy="*")
 log = open(os.path.join(data, "app.log"), "w")
@@ -546,6 +545,7 @@ finally:
     log.close()
     with open(os.path.join(data, "app.log"), encoding="utf-8", errors="replace") as f:
         out["log_tail"] = f.read()[-2000:]
+    shutil.rmtree(data, ignore_errors=True)
 print(json.dumps(out))
 """
 SMOKE_PATHS = ["/api/health", "/api/ready", "/", "/api/version", "/api/selfimprove/queue"]
@@ -670,6 +670,30 @@ def build_impl_messages(proposal: Dict[str, Any], path: str, current: Optional[s
     return [{"role": "system", "content": _IMPL_SYSTEM}, {"role": "user", "content": "\n\n".join(parts)}]
 
 
+# Whole-file rewrites only work if the file fits the background model's context
+# and its reply limit (max_tokens below, ~4 characters a token). Past this, the
+# model sees a cut-off file or returns one, so the item fails up front instead.
+IMPL_MAX_CURRENT_CHARS = 16_000
+# An edit that comes back under half the original length is most likely a reply
+# that ran out of tokens, not a deliberate cut.
+SHRINK_RATIO = 0.5
+SHRINK_MIN_CHARS = 2_000
+
+
+def check_rewrite_sizes(current: Dict[str, Optional[str]], written: Dict[str, str],
+                        plan: str = "") -> List[str]:
+    """Edits that look truncated. A plan that says it removes or shortens is trusted."""
+    if re.search(r"\b(remove|delete|shorten|trim|cut|drop|strip out)\b", plan or "", re.I):
+        return []
+    problems = []
+    for path, text in written.items():
+        before = current.get(path)
+        if before and len(before) >= SHRINK_MIN_CHARS and len(text) < SHRINK_RATIO * len(before):
+            problems.append(f"{path} went from {len(before)} to {len(text)} characters; the reply "
+                            "looks cut off (a plan that removes code should say so)")
+    return problems
+
+
 def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Implement:
     from src.selfimprove.rewrite import model_complete
 
@@ -681,6 +705,12 @@ def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Im
         if example_path and (repo / example_path).is_file():
             example = (repo / example_path).read_text(encoding="utf-8", errors="replace")
         written: Dict[str, str] = {}
+        too_big = [f"{p} ({len(t)} characters)" for p, t in current.items()
+                   if t is not None and len(t) > IMPL_MAX_CURRENT_CHARS]
+        if too_big:
+            raise RunnerError("too large for a whole-file rewrite by the background model "
+                              f"(limit {IMPL_MAX_CURRENT_CHARS} characters): {', '.join(too_big)}. "
+                              "Split the change into a new file, or make it by hand.")
         for path in proposal["files"]:
             messages = build_impl_messages(proposal, path, current.get(path), written, example)
             text = strip_fences(await complete(messages), path)
@@ -998,6 +1028,10 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             missing = [f for f in proposal["files"] if f not in written]
             if missing:
                 raise RunnerError(f"implementer produced no content for {', '.join(missing)}")
+            shrunk = check_rewrite_sizes(current, written, proposal.get("plan", ""))
+            if shrunk:
+                gates.append(gate("changes", False, shrunk))
+                return written
             changed = changed_paths(wt)
             violations = check_change(approved_files=proposal["files"], changed=changed,
                                       contents=written, plan=proposal["plan"], root=wt)

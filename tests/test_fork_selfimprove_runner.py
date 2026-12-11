@@ -741,3 +741,51 @@ def test_restore_never_writes_through_a_swapped_parent(tmp_path):
     changed = RN._restore_written(wt, {"resources/fork_skills/dev/x/SKILL.md": "content"})
     assert changed == ["resources/fork_skills/dev/x/SKILL.md"]
     assert not (outside / "SKILL.md").exists()
+
+
+def test_implementer_refuses_files_too_big_to_rewrite(monkeypatch, tmp_path):
+    import src.selfimprove.rewrite as rewrite
+    called = []
+
+    def fake_model_complete(owner=None, **kw):
+        async def complete(messages):
+            called.append(1)
+            return "x = 1"
+        return complete
+
+    monkeypatch.setattr(rewrite, "model_complete", fake_model_complete)
+    impl = RN.model_implementer(repo=tmp_path)
+    proposal = {"title": "t", "kind": "core", "plan": "p", "summary": "", "files": ["big.py"]}
+    with pytest.raises(RN.RunnerError, match="too large for a whole-file rewrite"):
+        run(impl(proposal, {"big.py": "x = 1\n" * 4000}))
+    assert called == []
+
+
+def test_check_rewrite_sizes():
+    before = {"a.py": "line\n" * 1000, "new.py": None, "small.py": "x = 1\n"}
+    assert RN.check_rewrite_sizes(before, {"a.py": "line\n" * 900, "new.py": "y", "small.py": ""}) == []
+    problems = RN.check_rewrite_sizes(before, {"a.py": "line\n" * 100})
+    assert problems and "looks cut off" in problems[0]
+    assert RN.check_rewrite_sizes(before, {"a.py": "line\n" * 100}, plan="1. Remove the legacy helpers") == []
+
+
+def test_truncated_edit_fails_the_item(repo, tmp_path, store):
+    big = "---\nname: sv-lint\ndescription: d\n---\n" + "Use verilator.\n" * 300
+    (repo / SKILL).parent.mkdir(parents=True, exist_ok=True)
+    (repo / SKILL).write_text(big)
+    sh("git", "add", "-A", cwd=repo)
+    sh("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "skill", cwd=repo)
+    pid = approved(store, plan="1. Add a section on -Wall")
+    res = run(RN.run_item(pid, implement=impl({SKILL: big[:800]}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert not res["ok"] and res["reason"] == "changes gate failed"
+    assert any(g["name"] == "changes" and "looks cut off" in str(g["detail"]) for g in res["gates"])
+
+
+def test_smoke_boot_cleans_up_its_data_dir(repo, tmp_path, store, monkeypatch):
+    scratch = tmp_path / "tmp"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    res = _core_item(store, repo, tmp_path, FAKE_APP % {"override": "{}", "before": ""}, "Cleanup")
+    assert any(g["name"] == "smoke" for g in res["gates"]), res
+    assert not [p for p in scratch.iterdir() if p.name.startswith("odysseus-smoke-")]

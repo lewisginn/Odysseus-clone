@@ -49,7 +49,7 @@ Still open:
 
 ## 3. Behavioural evals for MCP and core items (done)
 
-Built: the `mcp` gate (handshake, tool list, schema checks), per-proposal acceptance checks (a fenced `checks` block in the plan: prompt checks for skills, tool calls for MCP servers; see FORK_NOTES), and the `smoke` gate for core items (boot the worktree app, GET a few routes, fail on startup errors or 5xx; verified against the real app both on the host and inside the Docker sandbox). Still open: a chat turn against the background model in the smoke run.
+Built: the `mcp` gate (handshake, tool list, schema checks), per-proposal acceptance checks (a fenced `checks` block in the plan: prompt checks for skills, tool calls for MCP servers; see FORK_NOTES), and the `smoke` gate for core items (boot the worktree app, GET a few routes, fail on startup errors or 5xx; verified against the real app both on the host and inside the Docker sandbox). Deferred: a chat turn in the smoke run. It needs a scripted first-run admin, login, an endpoint pointing at a fake model inside the sandbox and a streamed chat, all tied to upstream API details that change often. That is a lot of moving parts for a gate only `core` items use, and 14B-class models rarely get core items through the other gates anyway. Revisit if core items start merging.
 
 
 **Why.** Today, only skills get an eval gate. MCP servers and core changes are gated by existing tests, which may not exercise the new code at all.

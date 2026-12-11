@@ -29,7 +29,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
-from src.selfimprove.evals import CHECK_TYPES, EvalCase, run_check, validate_case
+from src.selfimprove.evals import CHECK_TYPES, EvalCase, check_regex, run_check, validate_case
 
 BLOCK_RE = re.compile(r"^```checks[ \t]*\n(.*?)\n```[ \t]*$", re.S | re.M)
 MAX_CHECKS = 10
@@ -69,9 +69,9 @@ def _validate_checks(item_id: str, checks: Any) -> List[Dict[str, Any]]:
             raise AcceptanceError(f"{item_id}: unknown check {c!r}; types: {', '.join(sorted(CHECK_TYPES))}")
         if c["type"] in ("regex", "not_regex"):
             try:
-                re.compile(str(c.get("value", "")))
-            except re.error as exc:
-                raise AcceptanceError(f"{item_id}: bad regex ({exc})") from exc
+                check_regex(c.get("value", ""))
+            except ValueError as exc:
+                raise AcceptanceError(f"{item_id}: {exc}") from exc
         if c["type"] in ("max_chars", "min_chars"):
             try:
                 int(c.get("value"))

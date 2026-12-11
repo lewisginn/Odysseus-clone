@@ -52,6 +52,30 @@ class EvalCase:
     rubric: str = ""
 
 
+MAX_REGEX_CHARS = 300
+MAX_REGEX_INPUT = 20_000
+# A group that contains a quantifier and is itself repeated, e.g. (a+)+ or (\w*\s?)*:
+# the shape behind catastrophic backtracking. Python's re has no timeout, and a
+# research-drafted acceptance check runs on the event loop, so refuse these.
+_NESTED_QUANT = re.compile(r"\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d*,)")
+_BACKREF = re.compile(r"\\[1-9]|\(\?P=")
+
+
+def check_regex(pattern: str) -> None:
+    """Raise ValueError if ``pattern`` is too long, invalid, or risks runaway backtracking."""
+    pattern = str(pattern)
+    if len(pattern) > MAX_REGEX_CHARS:
+        raise ValueError(f"regex is longer than {MAX_REGEX_CHARS} characters")
+    if _NESTED_QUANT.search(pattern):
+        raise ValueError(f"regex repeats a repeated group (can run for ever): {pattern[:80]!r}")
+    if _BACKREF.search(pattern):
+        raise ValueError(f"regex backreferences are not allowed: {pattern[:80]!r}")
+    try:
+        re.compile(pattern)
+    except re.error as exc:
+        raise ValueError(f"bad regex {pattern[:80]!r}: {exc}") from None
+
+
 def validate_case(raw: Dict[str, Any]) -> EvalCase:
     if not isinstance(raw, dict) or not raw.get("id") or not raw.get("prompt"):
         raise ValueError("eval case needs 'id' and 'prompt'")
@@ -60,7 +84,7 @@ def validate_case(raw: Dict[str, Any]) -> EvalCase:
         if c.get("type") not in CHECK_TYPES:
             raise ValueError(f"case {raw['id']}: unknown check type {c.get('type')!r}")
         if c["type"] in ("regex", "not_regex"):
-            re.compile(str(c.get("value", "")))
+            check_regex(c.get("value", ""))
     if not checks and not raw.get("rubric"):
         raise ValueError(f"case {raw['id']}: needs checks or a rubric")
     return EvalCase(id=str(raw["id"]), prompt=str(raw["prompt"]),
@@ -217,10 +241,13 @@ def run_check(check: Dict[str, Any], reply: str) -> bool:
         return str(value).lower() in low
     if kind == "not_contains":
         return str(value).lower() not in low
-    if kind == "regex":
-        return re.search(str(value), reply, re.I | re.M) is not None
-    if kind == "not_regex":
-        return re.search(str(value), reply, re.I | re.M) is None
+    if kind in ("regex", "not_regex"):
+        try:
+            check_regex(value)          # cases from older files were never screened
+        except ValueError:
+            return False
+        found = re.search(str(value), reply[:MAX_REGEX_INPUT], re.I | re.M) is not None
+        return found if kind == "regex" else not found
     if kind == "max_chars":
         return len(reply) <= int(value)
     if kind == "min_chars":

@@ -105,3 +105,10 @@ def test_approval_rejects_bad_checks():
     finally:
         from core.database import SessionLocal
         activity.set_session_factory(SessionLocal)
+
+
+def test_drafted_checks_with_runaway_regex_rejected():
+    with pytest.raises(A.AcceptanceError, match="repeats a repeated group"):
+        A.parse(block([{"id": "t", "tool": "x", "checks": [{"type": "regex", "value": "(a+)+$"}]}]))
+    with pytest.raises(A.AcceptanceError, match="repeats a repeated group"):
+        A.parse(block([{"id": "p", "prompt": "q", "checks": [{"type": "regex", "value": "(a*)*b"}]}]))

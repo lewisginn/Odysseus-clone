@@ -308,3 +308,27 @@ def test_eval_warns_when_the_judge_sometimes_fails():
     report = asyncio.run(evals.run_eval("new", "old", cases, _gen({"new": "a", "old": "b"}), judge))
     assert report["passed"] and report["summary"]["judged_pairs"] == 1
     assert "judge failed on 2" in report["warnings"][0]
+
+
+@pytest.mark.parametrize("pattern", [r"(a+)+$", r"(\w*\s?)*x", r"(x+){2,}", r"(foo)\1", "a" * 301, "("])
+def test_risky_or_bad_regexes_rejected(pattern):
+    with pytest.raises(ValueError):
+        evals.check_regex(pattern)
+    with pytest.raises(ValueError):
+        evals.validate_case({"id": "r", "prompt": "p", "checks": [{"type": "regex", "value": pattern}]})
+
+
+@pytest.mark.parametrize("pattern", [r"verilator\s+--lint-only", r"(?i)lint(ing)?", r"(ab)+", r"^\d{3}-\d{4}$"])
+def test_ordinary_regexes_allowed(pattern):
+    evals.check_regex(pattern)
+
+
+def test_run_check_refuses_unscreened_risky_regex_quickly():
+    import time
+    started = time.monotonic()
+    assert evals.run_check({"type": "regex", "value": r"(a+)+$"}, "a" * 40 + "!") is False
+    assert time.monotonic() - started < 1
+
+
+def test_bundled_cases_still_valid():
+    assert len(evals.load_cases()) >= 1

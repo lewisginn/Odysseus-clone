@@ -42,7 +42,7 @@ Based on upstream `main` @ `9d0d3720`, harness version 0.20.19. All fork work is
 
 6. Open the sidebar, then **Self-Improve**:
    - **Instructions:** write a first version, click Evaluate, then Promote.
-   - **Settings → Automation:** schedule research, the queue and refinement.
+   - **Settings → Automation:** schedule research, the weekly deep dive, the queue and refinement.
    - Rate replies with the thumbs on each assistant message. That feedback is what the rewrite loop learns from.
 
 ## Remotes
@@ -65,11 +65,11 @@ The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored and must 
 | — | Eval case editor: add, edit and delete your own cases, override or switch off bundled ones | Evals tab, `evals.py` (`editor.json` in `<data>/selfimprove/evals/`) |
 | 3. Self-rewrite | Thumbs and notes on replies, then a rewrite cycle. Only admins' ratings count by default. The draft is screened (safety phrases, and at most 4,000 characters since the block goes out with every chat), evaluated against the live version, and promoted only if it passes, the track isn't pinned, and the live version hasn't changed meanwhile. | `feedback.py`, `rewrite.py`, `static/js/selfimprove/feedback.js` |
 | 4. Proposals and queue | Proposal store. Approval freezes a hash of title, plan, files and kind. Reorder, hold, pause. | `proposals.py`, Proposals and Queue tabs |
-| 5. Research | Read-only research: plans queries, searches through the configured provider (SearXNG), optionally reads the top result pages (Settings, off by default), and drafts up to 3 proposals. | `research.py` |
-| 6. Queue runner | Git worktree per item. The model writes only the approved files. Gates: policy, syntax, tests, mcp, evals, plus the plan's acceptance checks. Fast-forward merge into an integration branch, then a reviewed Merge button. | `runner.py`, `policy.py`, `acceptance.py`, `integration.py` |
+| 5. Research | Read-only research: plans queries, searches through the configured provider (SearXNG), optionally reads the top result pages (Settings, off by default), and drafts up to 3 proposals. A **Deep dive** (button, or weekly) runs upstream's multi-round Deep Research on a focus instead. | `research.py` |
+| 6. Queue runner | Git worktree per item. The model writes only the approved files. Gates: policy, syntax, tests, mcp, smoke (core items), evals, plus the plan's acceptance checks, then integrity and git-safety checks. Optional Docker sandbox. Fast-forward merge into an integration branch, then a reviewed Merge button. | `runner.py`, `policy.py`, `acceptance.py`, `sandbox.py`, `integration.py` |
 | 7. Background model | The model and host for background work can be set in Settings or with `ODYSSEUS_BG_*`, separately from the chat model; each job (rewrite, evals, research, implement) can override it; the last Test is shown as its health, and each job shows how its last real call went. See `docs/fork/SECOND_MACHINE.md` | `bgmodel.py`, Settings tab |
 | — | Approved skills ship from `resources/fork_skills/` | `src/selfimprove/skills.py` |
-| — | One-click scheduling of research, the queue and refinement | Settings → Automation |
+| — | One-click scheduling of research, the weekly deep dive, the queue and refinement | Settings → Automation |
 | — | Theme tokens for the Self-Improve UI (`--ui-*`), with presets as data and per-browser appearance settings | `static/css/selfimprove.css`, `appearance.js`, `themes/presets.json` |
 
 ### Scheduled actions

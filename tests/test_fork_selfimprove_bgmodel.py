@@ -163,3 +163,31 @@ def test_health_recorded_for_saved_model_only(store, monkeypatch):
     assert bgmodel.get_health()["stale"] is True
     cfg = bgmodel.all_config()
     assert set(cfg["jobs"]) == set(bgmodel.JOBS) and cfg["jobs"]["evals"]["label"]
+
+
+def test_real_calls_record_each_jobs_last_outcome(store, monkeypatch):
+    import src.task_endpoint as te
+    from src.selfimprove import rewrite
+
+    async def ok(messages, **kw):
+        return "fine"
+
+    async def down(messages, **kw):
+        raise RuntimeError("all candidates failed: connection refused")
+
+    monkeypatch.setattr(te, "task_llm_call_async", ok)
+    assert asyncio.run(rewrite.model_complete(job="research")([])) == "fine"
+    monkeypatch.setattr(te, "task_llm_call_async", down)
+    with pytest.raises(RuntimeError):
+        asyncio.run(evals.model_judge()("r", "p", "a"))
+
+    jobs = bgmodel.all_config()["jobs"]
+    assert jobs["research"]["last_call"]["ok"] is True
+    assert jobs["evals"]["last_call"] == {"ok": False, "at": jobs["evals"]["last_call"]["at"],
+                                          "error": "all candidates failed: connection refused"}
+    assert jobs["implement"]["last_call"] is None
+
+
+def test_record_call_ignores_unknown_jobs(store):
+    bgmodel.record_call("nope", True)
+    assert bgmodel.last_calls() == {}

@@ -180,7 +180,7 @@ test('integrationPanel shows reviewable commits and gates the merge button', () 
   assert.match(integrationPanel(st, { diff: '+<x>', truncated: true }), /\+&lt;x&gt;\n… \(truncated\)/);
 });
 
-import { healthText, jobRow } from '../static/js/selfimprove/render.js';
+import { healthText, jobRow, lastCallText } from '../static/js/selfimprove/render.js';
 
 test('healthText reports the last background model test', () => {
   assert.match(healthText(null).text, /Not tested/);
@@ -257,4 +257,19 @@ test('digestBanner summarises what happened while away', () => {
   assert.match(html, /3 research proposals drafted · 1 item merged · 1 item failed · 1 rewrite candidate to review · 1 commit ready to merge/);
   assert.match(html, /data-act="digest-seen" data-id="42"/);
   assert.match(html, /&lt;tests&gt;/);
+});
+
+test('lastCallText and jobRow report how a job last went', () => {
+  const now = 1_000_000;
+  assert.match(lastCallText(null).text, /No calls yet/);
+  assert.deepEqual(lastCallText({ ok: true, at: now - 120 }, now), { cls: 'si-ok', text: 'Last call 2 min ago: answered.' });
+  const bad = lastCallText({ ok: false, error: 'connection refused', at: now - 30 }, now);
+  assert.equal(bad.cls, 'si-bad');
+  assert.match(bad.text, /30s ago failed: connection refused/);
+  const row = jobRow('research', { label: 'Research', source: 'settings', endpoint_url: 'h', model: 'm',
+    last_call: { ok: false, error: '<x>', at: 1 } });
+  assert.match(row, /<details[^>]* open/);
+  assert.match(row, /last call failed/);
+  assert.match(row, /&lt;x&gt;/);
+  assert.doesNotMatch(jobRow('evals', { source: 'default', last_call: { ok: true, at: 1 } }), /<details[^>]* open/);
 });

@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Awaitable, Dict, Optional, TypeVar
 from urllib.parse import urlparse
+
+T = TypeVar("T")
 
 SETTING_KEY = "bg_model"
 JOBS_KEY = "bg_model_jobs"
 HEALTH_KEY = "bg_model_health"
+CALLS_KEY = "bg_model_calls"   # last real call per job: {job: {ok, error, at}}
 
 # Background jobs that can each get their own model. Unset jobs use the
 # background model above, then upstream's chain. "implement" writes code for
@@ -125,9 +128,47 @@ def set_job_config(job: str, endpoint_url: str, model: str) -> Dict[str, Any]:
 
 
 def all_config() -> Dict[str, Any]:
+    calls = last_calls()
     return {"bg_model": get_config(),
-            "jobs": {job: {"label": label, **get_config(job)} for job, label in JOBS.items()},
+            "jobs": {job: {"label": label, **get_config(job), "last_call": calls.get(job)}
+                     for job, label in JOBS.items()},
             "health": get_health()}
+
+
+def last_calls() -> Dict[str, Dict[str, Any]]:
+    try:
+        value = _store().get_setting(CALLS_KEY)
+    except Exception:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def record_call(job: str, ok: bool, error: str = "") -> None:
+    """Remember how a job's last real model call went.
+
+    This is the job's outcome, not one model's health: the background chain
+    may have fallen back to another endpoint, so a success says the job got
+    an answer, and a failure says every candidate failed.
+    """
+    if job not in JOBS:
+        return
+    try:
+        calls = last_calls()
+        calls[job] = {"ok": bool(ok), "error": str(error or "")[:300], "at": int(time.time())}
+        _store().set_setting(CALLS_KEY, calls)
+    except Exception:
+        pass
+
+
+async def tracked(job: str, call: Awaitable[T]) -> T:
+    """Await a background model call and record its outcome for ``job``."""
+    try:
+        result = await call
+    except Exception as exc:
+        record_call(job, False, getattr(exc, "detail", None) or str(exc) or type(exc).__name__)
+        raise
+    record_call(job, True)
+    return result
 
 
 def get_health() -> Optional[Dict[str, Any]]:

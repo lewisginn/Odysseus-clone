@@ -312,6 +312,7 @@ def _bg_overrides(job: Optional[str] = None) -> Dict[str, str]:
 
 
 def model_generate(owner: Optional[str] = None) -> Generate:
+    from src.selfimprove.bgmodel import tracked
     from src.task_endpoint import task_llm_call_async
 
     async def _generate(system_text: str, prompt: str) -> str:
@@ -319,8 +320,8 @@ def model_generate(owner: Optional[str] = None) -> Generate:
         if system_text:
             messages.append({"role": "system", "content": system_text})
         messages.append({"role": "user", "content": prompt})
-        return await task_llm_call_async(messages, owner=owner, temperature=0,
-                                         max_tokens=1200, **_bg_overrides("evals"))
+        return await tracked("evals", task_llm_call_async(
+            messages, owner=owner, temperature=0, max_tokens=1200, **_bg_overrides("evals")))
 
     return _generate
 
@@ -334,13 +335,15 @@ _SCORE_RE = re.compile(r'"score"\s*:\s*([0-9]*\.?[0-9]+)')
 
 
 def model_judge(owner: Optional[str] = None) -> Judge:
+    from src.selfimprove.bgmodel import tracked
     from src.task_endpoint import task_llm_call_async
 
     async def _judge(rubric: str, prompt: str, reply: str) -> float:
         content = _JUDGE_PROMPT.replace("{rubric}", rubric).replace(
             "{prompt}", prompt).replace("{reply}", reply)
-        out = await task_llm_call_async([{"role": "user", "content": content}], owner=owner,
-                                        temperature=0, max_tokens=200, **_bg_overrides("evals"))
+        out = await tracked("evals", task_llm_call_async(
+            [{"role": "user", "content": content}], owner=owner, temperature=0, max_tokens=200,
+            **_bg_overrides("evals")))
         m = _SCORE_RE.search(str(out))
         if not m:
             raise ValueError("judge returned no score")

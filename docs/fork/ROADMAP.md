@@ -21,7 +21,10 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 
 **Done when:** one research-drafted skill has gone pending → approved → merged on the 4080, and `git merge selfimprove/integration` brings it into the running branch.
 
-## 1. Harden the implementer for 14B models
+## 1. Harden the implementer for 14B models (done)
+
+Built: `strip_fences` drops `<think>`, up to three lines of lead-in chatter (only when a fence or SKILL.md front matter follows, so a file that starts `ok = 1` keeps its line), the outer fence and trailing commentary; a failed precheck is retried once with the error. Model JSON (rewrite drafts, research) is read with a tolerant scan, so prose with braces around the JSON no longer breaks it. Still open: table cases from real 14B replies once step 0 has produced some.
+
 
 **Why.** Local models add chatter ("Here is the file:") around file contents. Every chatty reply fails the syntax gate, so the queue fails for format reasons rather than substance.
 
@@ -83,7 +86,7 @@ per-job models (`rewrite`, `evals`, `research`, `implement`) that fall back to t
 background model. Setup steps for the second PC (`OLLAMA_HOST`, a LAN-only firewall
 rule) are in `docs/fork/SECOND_MACHINE.md`.
 
-Still open: record health from real background calls too, not only from Test.
+Also built: each job shows how its last real call went (answered, or failed with the error). That is the job's outcome, not a model's health, because the background chain can fall back to another endpoint; the Test button remains the way to check one specific model.
 
 ## 7. Theming to match Lewis's example GUIs (token layer done)
 

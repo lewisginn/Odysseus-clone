@@ -469,3 +469,38 @@ def test_queue_tab_review_and_merge_integration():
     merges = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/selfimprove/integration/merge"]
     assert merges == [{"head": "c" * 40}]
     assert out["status"] == "Merged 1 commit(s) into main. Restart Odysseus to load them."
+
+
+def test_appearance_applies_and_persists():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-look-form');
+    await page.fill('#si-look-form [name="radius"]', '0');
+    result.label = await page.textContent('#si-look-radius-val');
+    await page.selectOption('#si-look-form [name="density"]', 'roomy');
+    await page.fill('#si-look-form [name="font"]', 'x; background:red');
+    await page.click('[data-act="look-save"]');
+    await page.waitForTimeout(150);
+    result.status = await page.textContent('#si-status');
+    const css = () => getComputedStyle(document.documentElement);
+    result.radius = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-radius').trim());
+    await page.reload();
+    await page.waitForTimeout(500);
+    result.afterReload = await page.evaluate(() => [
+      getComputedStyle(document.documentElement).getPropertyValue('--ui-radius').trim(),
+      getComputedStyle(document.documentElement).getPropertyValue('--ui-space-4').trim()]);
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-look-form');
+    await page.click('[data-act="look-reset"]');
+    await page.waitForTimeout(150);
+    result.afterReset = await page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-radius'));
+    """)
+    assert out["label"] == "0px"
+    assert out["status"] == "Appearance saved; that font name was not accepted."
+    assert out["radius"] == "0px"
+    assert out["afterReload"] == ["0px", "12px"]
+    assert out["afterReset"] == ""

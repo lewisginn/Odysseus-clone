@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is required")
-def test_selfimprove_render_helpers():
+@pytest.mark.parametrize("suite", ["tests/selfimprove_render.test.mjs", "tests/selfimprove_appearance.test.mjs"])
+def test_selfimprove_js_suites(suite):
     result = subprocess.run(
-        ["node", "--test", "tests/selfimprove_render.test.mjs"],
+        ["node", "--test", suite],
         cwd=ROOT, capture_output=True, text=True, timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr

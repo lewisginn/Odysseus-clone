@@ -2,6 +2,7 @@
 // (evals, rewrites, research, the queue). Nothing is picked for you: unset
 // means upstream's background-task chain (utility model, then default model).
 import { api } from '../api.js';
+import * as appearance from '../appearance.js';
 import { AUTOMATIONS, automationRow, automationTaskBody, esc } from '../render.js';
 
 export const id = 'settings';
@@ -23,6 +24,7 @@ export async function render(el) {
   const byAction = {};
   for (const t of tasks || []) if (t.action && !byAction[t.action]) byAction[t.action] = t;
   const mine = bg.source === 'settings';
+  const look = appearance.load();
   el.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:0;flex:1">
       <div><strong>Background model</strong></div>
@@ -47,10 +49,29 @@ export async function render(el) {
         like any other, and nothing they do changes the app without your approval.</div>
       ${tasks === null ? '<div class="si-warn">Could not load Tasks.</div>'
         : AUTOMATIONS.map(a => automationRow(a, byAction[a.action])).join('')}
+      <div style="margin-top:6px"><strong>Appearance</strong></div>
+      <div class="si-muted">Shape and spacing of the Self-Improve UI. Colours follow your Odysseus theme.</div>
+      <form id="si-look-form" class="si-grid-form">
+        <label>Corner radius <span id="si-look-radius-val">${look.radius}px</span>
+          <input name="radius" type="range" min="0" max="16" step="1" value="${look.radius}"></label>
+        <label>Density
+          <select name="density" class="si-field">${Object.keys(appearance.DENSITY).map(d =>
+            `<option value="${d}"${d === look.density ? ' selected' : ''}>${d}</option>`).join('')}</select></label>
+        <label>Font (CSS font-family, blank = theme font)
+          <input name="font" class="si-field" placeholder="'JetBrains Mono', monospace" value="${esc(look.font)}"></label>
+        <div class="si-row">
+          <button type="button" class="memory-toolbar-btn" data-act="look-save">Apply</button>
+          <button type="button" class="memory-toolbar-btn" data-act="look-reset">Reset</button>
+        </div>
+      </form>
       <div class="si-muted">For Ollama on another machine, start it with <code>OLLAMA_HOST=0.0.0.0</code> and use
         <code>http://&lt;that-machine&gt;:11434/v1</code>. If the endpoint needs an API key, add it under Settings → Add Models
         with the same URL; the key is reused from there.</div>
     </div>`;
+  const range = el.querySelector('#si-look-form [name="radius"]');
+  range?.addEventListener('input', () => {
+    el.querySelector('#si-look-radius-val').textContent = `${range.value}px`;
+  });
 }
 
 function formValues(el) {
@@ -85,6 +106,17 @@ export async function onAction(act, _id, el, ctx) {
     if (!confirm('Remove this scheduled task?')) return false;
     await api(`/api/tasks/${encodeURIComponent(_id)}`, { method: 'DELETE' });
     ctx.setStatus('Removed.');
+    return true;
+  }
+  if (act === 'look-save') {
+    const f = el.querySelector('#si-look-form');
+    const saved = appearance.save({ radius: f.radius.value, density: f.density.value, font: f.font.value });
+    ctx.setStatus(saved.font || !f.font.value.trim() ? 'Appearance saved.' : 'Appearance saved; that font name was not accepted.');
+    return true;
+  }
+  if (act === 'look-reset') {
+    appearance.reset();
+    ctx.setStatus('Appearance reset.');
     return true;
   }
   if (act === 'bg-clear') {

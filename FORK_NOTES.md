@@ -152,7 +152,7 @@ All of these are documented in `website/configuration-reference.md`, which is ge
 | `src/task_action_policy.py` | The actions are admin-only |
 | `src/tools/system.py` | Agent `app_api` can't call `/api/selfimprove` |
 | `src/constants.py`, `src/llm_core.py`, `src/model_context.py` | Runtime knobs (milestone 1) |
-| `static/index.html` | Rail and sidebar buttons; three module scripts |
+| `static/index.html`, `static/sw.js` | Rail and sidebar buttons; the fork's module scripts and stylesheet (`static/css/selfimprove.css`, precached with the same cache-bust) |
 | `.env.example`, `scripts/generate_env_reference.py`, `website/configuration-reference.md` | Documentation |
 
 Everything else is in fork-owned files:

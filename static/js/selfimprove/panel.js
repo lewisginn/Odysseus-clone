@@ -10,6 +10,10 @@ import * as proposalsTab from './tabs/proposals.js';
 import * as queueTab from './tabs/queue.js';
 import * as activityTab from './tabs/activity.js';
 import * as settingsTab from './tabs/settings.js';
+import * as appearance from './appearance.js';
+
+// Saved look for the Self-Improve UI (Settings > Appearance), applied on every load.
+try { appearance.apply(appearance.load()); } catch (_) { /* storage blocked */ }
 
 const MODAL_ID = 'selfimprove-modal';
 const TABS = [proposalsTab, queueTab, instructionsTab, activityTab, settingsTab];

@@ -533,6 +533,28 @@ def _short(pid: str) -> str:
     return pid[:10]
 
 
+def _restore_written(wt: Path, written: Dict[str, str]) -> List[str]:
+    """Rewrite each produced file with its checked content; return those that had changed."""
+    changed = []
+    for path, text in (written or {}).items():
+        target = wt / path
+        expected = text.encode("utf-8")
+        try:
+            actual = target.read_bytes() if target.is_file() and not target.is_symlink() else None
+        except OSError:
+            actual = None
+        if actual != expected:
+            changed.append(path)
+            if target.is_symlink() or target.is_dir():
+                if target.is_dir() and not target.is_symlink():
+                    shutil.rmtree(target, ignore_errors=True)
+                else:
+                    target.unlink()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(expected)
+    return changed
+
+
 def _remove_worktree(cfg: RunnerConfig, wt: Path) -> None:
     git(["worktree", "remove", "--force", str(wt)], cfg.repo, check=False)
     if wt.exists():
@@ -623,6 +645,15 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             return written
 
         written = await asyncio.wait_for(_work(), timeout=cfg.item_timeout)
+        # Gates run code (tests, the MCP server) in the worktree. Make sure the
+        # files we commit are byte-for-byte what the policy gate checked: if
+        # anything rewrote them, fail the item and commit the checked content.
+        tampered = _restore_written(wt, written)
+        if tampered:
+            gates.append(gate("integrity", False,
+                              [f"{f} was modified while the gates ran" for f in tampered]))
+            activity.log("queue.gate.integrity", "integrity: FAILED (files changed during the gates)",
+                         ref_id=pid, detail={"files": tampered})
         ok = bool(gates) and all(g["ok"] for g in gates)
 
         # Commit what was produced (approved files only), pass or fail, for inspection.

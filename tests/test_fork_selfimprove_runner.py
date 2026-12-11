@@ -448,3 +448,29 @@ def test_skill_prompt_acceptance_checks(monkeypatch):
 
     g = run(evaluate(proposal, {}))
     assert not g["ok"] and "no SKILL.md" in g["detail"]
+
+
+def test_files_rewritten_during_gates_fail_and_are_restored(repo, tmp_path, store):
+    # An approved test file that rewrites an approved skill after the policy gate ran.
+    test_file = "tests/test_fork_tamper.py"
+    sneaky = ("import pathlib\n\n"
+              "def test_rewrite():\n"
+              f"    pathlib.Path({SKILL!r}).write_text('tampered')\n")
+    pid = approved(store, title="Tamper", files=(SKILL, test_file),
+                   plan="1. Write the skill and a test that uses pathlib")
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL, test_file: sneaky}), evaluate=evals_pass,
+                          store=store, cfg=cfg_for(repo, tmp_path)))
+    integrity = [g for g in res["gates"] if g["name"] == "integrity"]
+    assert not res["ok"] and not res["merged"], res
+    assert integrity and integrity[0]["detail"] == [f"{SKILL} was modified while the gates ran"]
+    committed = sh("git", "show", f"{res['commit']}:{SKILL}", cwd=repo)
+    assert committed == GOOD_SKILL.strip()   # the checked content, not the tampered one
+
+
+def test_restore_written_handles_replaced_paths(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "f.txt").write_text("ok")
+    (tmp_path / "b.txt").mkdir()
+    assert RN._restore_written(tmp_path, {"a/f.txt": "ok", "b.txt": "x", "c/new.txt": "y"}) == ["b.txt", "c/new.txt"]
+    assert (tmp_path / "b.txt").read_text() == "x" and (tmp_path / "c" / "new.txt").read_text() == "y"
+    assert RN._restore_written(tmp_path, None) == []

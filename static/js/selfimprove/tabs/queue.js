@@ -16,13 +16,14 @@ export async function render(el, ctx) {
   ]);
   const items = data.items;
   lastIds = items.filter(p => p.status === 'approved').map(p => p.id);
+  const runnable = items.some(p => p.status === 'approved' && !p.held);
   el.innerHTML = `
     <div class="si-row">
       <span>${data.paused ? '<strong class="si-bad">Queue paused</strong>'
         : '<span title="Schedule the Self-Improve queue task in Tasks to run it unattended">Runs from the scheduled queue task, or one at a time here</span>'}</span>
       ${data.runner_busy ? '<span class="si-muted">working on an item…</span>' : ''}
       <span class="si-spacer"></span>
-      <button class="memory-toolbar-btn" data-act="q-run" ${data.runner_busy || data.paused || !items.length ? 'disabled' : ''} title="Run the next item now">Run next</button>
+      <button class="memory-toolbar-btn" data-act="q-run" ${data.runner_busy || data.paused || !runnable ? 'disabled' : ''} title="${runnable ? 'Run the next item now' : 'Nothing runnable: every queued item is on hold'}">Run next</button>
       <button class="memory-toolbar-btn ${data.paused ? 'active' : ''}" data-act="q-pause">${data.paused ? 'Resume' : 'Pause'}</button>
     </div>
     ${sandboxLine(data.sandbox)}

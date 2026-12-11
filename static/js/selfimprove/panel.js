@@ -31,7 +31,7 @@ const ctx = {
     const el = document.getElementById('si-status');
     if (!el) return;
     el.textContent = msg || '';
-    el.style.color = isError ? 'var(--red)' : 'var(--fg)';
+    el.classList.toggle('si-bad', !!isError);
   },
   pollSoon(ms) {
     clearTimeout(pollTimer);

@@ -28,7 +28,8 @@ function paint(wrap) {
   wrap.querySelectorAll('.si-fb').forEach(btn => {
     const on = Number(btn.dataset.rating) === r;
     btn.classList.toggle('active', on);
-    btn.style.color = on ? (r > 0 ? 'var(--green)' : 'var(--red)') : '';
+    btn.classList.toggle('si-ok', on && r > 0);
+    btn.classList.toggle('si-bad', on && r < 0);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
@@ -37,7 +38,6 @@ function askNote(anchor) {
   return new Promise(resolve => {
     const box = document.createElement('span');
     box.className = 'si-fb-note';
-    box.style.cssText = 'display:inline-flex;gap:4px;align-items:center;margin-left:4px';
     box.innerHTML = '<input type="text" maxlength="1000" placeholder="What was wrong? (optional)" '
       + 'class="si-field si-field-note">';
     const input = box.querySelector('input');

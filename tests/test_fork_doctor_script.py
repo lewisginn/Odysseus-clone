@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "fork_doctor.ps1"
-PWSH = os.getenv("ODYSSEUS_TEST_PWSH") or shutil.which("pwsh")
+PWSH = os.getenv("FORK_TEST_PWSH") or shutil.which("pwsh")
 
 pytestmark = pytest.mark.skipif(not PWSH, reason="PowerShell (pwsh) is not installed")
 

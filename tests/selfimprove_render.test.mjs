@@ -304,6 +304,7 @@ test('fork UI modules emit classes, not inline styles (theme tokens reach everyt
   for (const f of files) {
     readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
       // Only show/hide state may be inline; everything visual lives in selfimprove.css.
+      if (/\.style\.(?:color|cssText|background|margin|padding|gap|font)/.test(line)) offenders.push(`${f.pathname.split('/').slice(-2).join('/')}:${i + 1}`);
       for (const m of line.matchAll(/style="([^"]*)"/g)) {
         if (!/^display:\$\{[^}]*\}$/.test(m[1])) offenders.push(`${f.pathname.split('/').slice(-2).join('/')}:${i + 1}`);
       }

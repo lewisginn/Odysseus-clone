@@ -121,3 +121,4 @@
   padding: var(--ui-space-2) 0;
 }
 .si-field-auto { width: auto; }
+.si-fb-note { display: inline-flex; gap: var(--ui-space-2); align-items: center; margin-left: var(--ui-space-2); }

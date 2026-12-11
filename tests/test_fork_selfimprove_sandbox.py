@@ -158,6 +158,25 @@ def _docker_ok() -> bool:
 needs_docker = pytest.mark.skipif(not _docker_ok(), reason="Docker is not usable here")
 
 
+@pytest.fixture
+def names(monkeypatch):
+    """Record this test's container names (other workers may run containers too)."""
+    made = []
+    real = SB.container_name
+
+    def tracked():
+        made.append(real())
+        return made[-1]
+
+    monkeypatch.setattr(SB, "container_name", tracked)
+    return made
+
+
+def _leftovers(made):
+    out = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True).stdout
+    return sorted(set(out.split()) & set(made))
+
+
 @pytest.fixture(scope="module")
 def scratch_image(tmp_path_factory):
     """An empty image; the host's Python and the app venv are bind-mounted read-only."""
@@ -203,7 +222,7 @@ def test_host_paths_are_not_mounted():
 
 
 @needs_docker
-def test_sandboxed_tests_gate_is_isolated(repo, tmp_path, store, scratch_image):
+def test_sandboxed_tests_gate_is_isolated(repo, tmp_path, store, scratch_image, names):
     test_file = "tests/test_fork_isolation.py"
     cfg = RN.RunnerConfig(repo=repo, worktree_root=tmp_path / "wt", target_branch="selfimprove/integration",
                           item_timeout=300, test_timeout=240, memory_mb=1024, python=sys.executable,
@@ -219,19 +238,17 @@ def test_sandboxed_tests_gate_is_isolated(repo, tmp_path, store, scratch_image):
     assert tests["ok"], tests["detail"]["output"]
     assert "5 passed" in tests["detail"]["output"]
     assert res["ok"] and res["merged"]
-    assert not subprocess.run(["docker", "ps", "-aq", "--filter", "name=odysseus-si-"],
-                              capture_output=True, text=True).stdout.strip()   # no leftovers
+    assert names and _leftovers(names) == []
 
 
 @needs_docker
-def test_sandbox_timeout_kills_the_container(tmp_path, scratch_image):
+def test_sandbox_timeout_kills_the_container(tmp_path, scratch_image, names):
     tmp_path.chmod(0o755)
     (tmp_path / "spin.py").write_text("while True:\n    pass\n")
     proc = SB.run([sys.executable, "spin.py"], tmp_path, timeout=3, memory_mb=256,
                   cfg=_sandbox(scratch_image), host_python=sys.executable)
     assert proc.returncode == 124 and "timed out after 3s" in proc.stderr, (proc.returncode, proc.stderr[-500:])
-    assert not subprocess.run(["docker", "ps", "-aq", "--filter", "name=odysseus-si-"],
-                              capture_output=True, text=True).stdout.strip()
+    assert names and _leftovers(names) == []
 
 
 @needs_docker

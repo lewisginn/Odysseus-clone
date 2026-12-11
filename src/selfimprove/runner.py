@@ -51,7 +51,7 @@ from src.selfimprove import sandbox as sandbox_mod
 from src.selfimprove import procs as procs_mod
 from src.selfimprove.policy import check_change
 from src.selfimprove.sandbox import SandboxConfig
-from src.selfimprove.proposals import ProposalError, ProposalStore, get_proposal_store
+from src.selfimprove.proposals import ProposalError, ProposalStore, approval_hash, get_proposal_store
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -673,7 +673,17 @@ def build_impl_messages(proposal: Dict[str, Any], path: str, current: Optional[s
 # Whole-file rewrites only work if the file fits the background model's context
 # and its reply limit (max_tokens below, ~4 characters a token). Past this, the
 # model sees a cut-off file or returns one, so the item fails up front instead.
-IMPL_MAX_CURRENT_CHARS = 16_000
+IMPL_MAX_CURRENT_CHARS = 12_000
+# Output budget per file. Code runs about 3 characters a token, and an edit can
+# grow the file, so give twice the current size in tokens' worth of room. A
+# reply cut off at the cap can still pass the syntax gate for Markdown, so the
+# cap must comfortably exceed any file the implementer accepts.
+IMPL_MIN_TOKENS = 3000
+IMPL_MAX_TOKENS = 8000
+
+
+def impl_max_tokens(current: Optional[str]) -> int:
+    return max(IMPL_MIN_TOKENS, min(IMPL_MAX_TOKENS, len(current or "") * 2 // 3 + 2500))
 # An edit that comes back under half the original length is most likely a reply
 # that ran out of tokens, not a deliberate cut.
 SHRINK_RATIO = 0.5
@@ -697,7 +707,7 @@ def check_rewrite_sizes(current: Dict[str, Optional[str]], written: Dict[str, st
 def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Implement:
     from src.selfimprove.rewrite import model_complete
 
-    complete = model_complete(owner, max_tokens=6000, job="implement")
+    complete = model_complete(owner, max_tokens=IMPL_MAX_TOKENS, job="implement")
 
     async def implement(proposal, current):
         example_path = KIND_EXAMPLES.get(proposal["kind"])
@@ -713,7 +723,8 @@ def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Im
                               "Split the change into a new file, or make it by hand.")
         for path in proposal["files"]:
             messages = build_impl_messages(proposal, path, current.get(path), written, example)
-            text = strip_fences(await complete(messages), path)
+            budget = impl_max_tokens(current.get(path))
+            text = strip_fences(await complete(messages, max_tokens=budget), path)
             problem = precheck(path, text)
             if problem:
                 # One repair attempt with the error; the gates still decide.
@@ -722,7 +733,7 @@ def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Im
                     {"role": "user", "content": f"That file has a problem: {problem}. Reply with the "
                                                 f"complete corrected contents of {path} only."},
                 ]
-                text = strip_fences(await complete(messages), path)
+                text = strip_fences(await complete(messages, max_tokens=budget), path)
             written[path] = text
         return written
 
@@ -990,7 +1001,12 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         return {"ok": False, "reason": str(exc)}
 
     branch = f"selfimprove/{_short(pid)}"
-    store.mark(pid, "running", branch=branch)
+    try:
+        store.start(pid, approval_hash(proposal["title"], proposal["plan"], proposal["files"],
+                                       proposal["kind"]), branch)
+    except ProposalError as exc:
+        activity.log("queue.item_refused", f"Not running {pid[:8]}: {exc}", ref_id=pid)
+        return {"ok": False, "reason": str(exc)}
     activity.log("queue.item_started", f"Running: {proposal['title']}", ref_id=pid,
                  detail={"branch": branch, "files": proposal["files"]})
     wt = Path(cfg.worktree_root) / _short(pid)

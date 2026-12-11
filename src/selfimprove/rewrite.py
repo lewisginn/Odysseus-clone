@@ -33,6 +33,10 @@ MIN_FEEDBACK_ITEMS = 3
 # long one crowds out the conversation. The prompt asks for under 300 words;
 # automatic drafts past this are refused (manual versions keep MAX_TEXT_CHARS).
 AUTO_MAX_CHARS = 4000
+# Reply budget for a rewrite: the whole block (up to AUTO_MAX_CHARS, JSON-escaped)
+# plus a rationale of up to 2000 characters, with headroom. 1500 tokens used to cut
+# the JSON short once the block passed about 3000 characters.
+REWRITE_MAX_TOKENS = 4000
 MAX_FEEDBACK_ITEMS = 12
 
 Complete = Callable[[List[Dict[str, str]]], Awaitable[str]]
@@ -224,15 +228,18 @@ async def run_cycle(complete: Complete, evaluate: Evaluate, *,
     return CycleResult("promoted", "passed evals and promoted", vid, report)
 
 
-def model_complete(owner: Optional[str] = None, *, max_tokens: int = 1500,
+def model_complete(owner: Optional[str] = None, *, max_tokens: int = REWRITE_MAX_TOKENS,
                    job: str = "rewrite", **overrides) -> Complete:
     from src.selfimprove.bgmodel import tracked
     from src.selfimprove.evals import _bg_overrides
     from src.task_endpoint import task_llm_call_async
 
-    async def _complete(messages):
+    default_tokens = max_tokens
+
+    async def _complete(messages, max_tokens: Optional[int] = None):
         kwargs = {**_bg_overrides(job), **{k: v for k, v in overrides.items() if v}}
         return await tracked(job, task_llm_call_async(messages, owner=owner, temperature=0.2,
-                                                      max_tokens=max_tokens, **kwargs))
+                                                      max_tokens=max_tokens or default_tokens,
+                                                      **kwargs))
 
     return _complete

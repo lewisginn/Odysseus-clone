@@ -383,3 +383,11 @@ def test_cycle_refuses_bloated_automatic_draft(env):
     r = _run(env, _complete("- be helpful\n" * 400), _evaluate(env), auto_promote=True)
     assert r.status == "refused" and "automatic rewrites must stay under" in r.message
     assert env["store"].live_text() == ""
+
+
+def test_rewrite_budget_fits_the_largest_automatic_draft():
+    import inspect
+    # ~3 characters a token for escaped JSON, the full block plus a 2000-char rationale.
+    need = (rewrite.AUTO_MAX_CHARS + 2000) / 3
+    default = inspect.signature(rewrite.model_complete).parameters["max_tokens"].default
+    assert default == rewrite.REWRITE_MAX_TOKENS >= need * 1.5

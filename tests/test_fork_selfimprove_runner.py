@@ -300,7 +300,7 @@ def test_model_implementer_repairs_once(monkeypatch, tmp_path):
     seen = []
 
     def fake_model_complete(owner=None, **kw):
-        async def complete(messages):
+        async def complete(messages, max_tokens=None):
             seen.append(messages)
             return replies.pop(0)
         return complete
@@ -748,7 +748,7 @@ def test_implementer_refuses_files_too_big_to_rewrite(monkeypatch, tmp_path):
     called = []
 
     def fake_model_complete(owner=None, **kw):
-        async def complete(messages):
+        async def complete(messages, max_tokens=None):
             called.append(1)
             return "x = 1"
         return complete
@@ -789,3 +789,61 @@ def test_smoke_boot_cleans_up_its_data_dir(repo, tmp_path, store, monkeypatch):
     res = _core_item(store, repo, tmp_path, FAKE_APP % {"override": "{}", "before": ""}, "Cleanup")
     assert any(g["name"] == "smoke" for g in res["gates"]), res
     assert not [p for p in scratch.iterdir() if p.name.startswith("odysseus-smoke-")]
+
+
+def test_impl_token_budget_scales_with_file_size():
+    assert RN.impl_max_tokens(None) == RN.IMPL_MIN_TOKENS
+    small, big = RN.impl_max_tokens("x" * 900), RN.impl_max_tokens("x" * RN.IMPL_MAX_CURRENT_CHARS)
+    assert RN.IMPL_MIN_TOKENS <= small < big <= RN.IMPL_MAX_TOKENS
+    # The largest file accepted must fit at ~3 characters a token with room to grow.
+    assert RN.IMPL_MAX_TOKENS >= RN.IMPL_MAX_CURRENT_CHARS / 3 * 1.5
+
+
+def test_model_implementer_passes_the_budget(monkeypatch, tmp_path):
+    import src.selfimprove.rewrite as rewrite
+    budgets = []
+
+    def fake_model_complete(owner=None, **kw):
+        async def complete(messages, max_tokens=None):
+            budgets.append(max_tokens)
+            name = "a" if len(budgets) == 1 else "b"
+            return f"---\nname: {name}\ndescription: d\n---\nBody.\n"
+        return complete
+
+    monkeypatch.setattr(rewrite, "model_complete", fake_model_complete)
+    impl = RN.model_implementer(repo=tmp_path)
+    proposal = {"title": "t", "kind": "skill", "plan": "p", "summary": "",
+                "files": ["resources/skills/a/SKILL.md", "resources/skills/b/SKILL.md"]}
+    run(impl(proposal, {"resources/skills/a/SKILL.md": None,
+                        "resources/skills/b/SKILL.md": "y" * 9000}))
+    assert budgets == [RN.impl_max_tokens(None), RN.impl_max_tokens("y" * 9000)]
+
+
+def test_edit_between_verify_and_start_is_not_overwritten(repo, tmp_path, store):
+    pid = approved(store)
+    real_verify = store.verify_approved
+
+    def verify_then_edit(p):
+        out = real_verify(p)
+        store.update(p, plan="1. Write the skill, differently")   # lands in the gap
+        return out
+
+    store.verify_approved = verify_then_edit
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert res["ok"] is False and "changed just before" in res["reason"]
+    after = store.get(pid)
+    assert after["status"] == "pending" and after["plan"] == "1. Write the skill, differently"
+
+
+def test_start_claims_only_unchanged_approved_items(store):
+    from src.selfimprove.proposals import ProposalConflict, approval_hash
+    pid = approved(store)
+    p = store.get(pid)
+    h = approval_hash(p["title"], p["plan"], p["files"], p["kind"])
+    with pytest.raises(ProposalConflict):
+        store.start(pid, "0" * 64, "b")
+    store.start(pid, h, "selfimprove/x")
+    assert store.get(pid)["status"] == "running" and store.get(pid)["branch"] == "selfimprove/x"
+    with pytest.raises(ProposalConflict):
+        store.start(pid, h, "selfimprove/x")              # already running

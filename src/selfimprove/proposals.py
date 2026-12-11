@@ -408,6 +408,24 @@ class ProposalStore:
         finally:
             db.close()
 
+    def start(self, pid: str, approved_hash: str, branch: str) -> None:
+        """Atomically move an approved item to running, only if it is still exactly
+        what was verified: approved, not held, same approval hash. An edit, hold or
+        reject made since ``verify_approved`` makes this raise instead of being
+        overwritten by the run."""
+        db = self._session_factory()
+        try:
+            n = (db.query(Proposal)
+                 .filter(Proposal.id == pid, Proposal.status == "approved",
+                         Proposal.held.is_(False), Proposal.approved_hash == approved_hash)
+                 .update({Proposal.status: "running", Proposal.branch: branch},
+                         synchronize_session=False))
+            db.commit()
+        finally:
+            db.close()
+        if n != 1:
+            raise ProposalConflict("item changed just before it started")
+
     def mark(self, pid: str, status: str, *, result: Optional[Dict[str, Any]] = None,
              branch: Optional[str] = None) -> Dict[str, Any]:
         if status not in STATUSES:

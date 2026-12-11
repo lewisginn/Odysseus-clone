@@ -468,7 +468,7 @@ def test_settings_tab_schedules_automation():
     await page.click('[data-act="auto-resume"][data-id="x1"]');
     await page.waitForTimeout(150);
     """)
-    assert out["before"] == ["Not scheduled", "Not scheduled", "Scheduled daily at 04:00 (paused)"]
+    assert out["before"] == ["Not scheduled", "Not scheduled", "Not scheduled", "Scheduled daily at 04:00 (paused)"]
     assert out["after"] == "Scheduled cron 0 * * * *"
     assert "work through the approved queue" in out["status"]
     posts = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/tasks" and c["method"] == "POST"]

@@ -253,3 +253,22 @@ def test_activity_digest(env, monkeypatch):
     assert d["events"] == 5 and d["latest_id"] > start and d["ready_to_merge"] == 2
     assert [a["kind"] for a in d["attention"]] == ["queue.gate.git_safety", "queue.item_failed"]
     assert client.get(f"/api/selfimprove/activity/digest?since_id={d['latest_id']}").json()["events"] == 0
+
+
+def test_research_run_deep_uses_deep_dive(env, monkeypatch):
+    import routes.selfimprove_routes as R
+    client, _, calls = env
+    deep_calls = []
+
+    async def fake_deep(**kwargs):
+        deep_calls.append(kwargs)
+        return {"status": "nothing_new"}
+
+    monkeypatch.setattr(R, "run_deep_dive", fake_deep)
+    r = client.post("/api/selfimprove/research/run", json={"focus": "FPGA", "deep": True})
+    assert r.json()["status"] in ("started", "running")
+    for _ in range(50):
+        if deep_calls:
+            break
+        time.sleep(0.02)
+    assert deep_calls == [{"focus": "FPGA"}] and calls == []

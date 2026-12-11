@@ -280,3 +280,119 @@ def test_drafted_acceptance_checks_kept_or_dropped():
     assert kept["plan"] == good
     assert dropped["plan"] == "1. Write it" and "```checks" not in dropped["plan"]
     assert "Dropped the drafted acceptance checks: tool checks need an mcp proposal" in dropped["risks"]
+
+
+# --- weekly deep dive ---------------------------------------------------------
+
+class DraftOnly:
+    def __init__(self, drafts):
+        self.reply = json.dumps({"proposals": drafts})
+        self.calls = []
+
+    async def __call__(self, messages):
+        self.calls.append(messages)
+        return self.reply
+
+
+def _deep(report="## Findings\nVerilator has a lint mode.", sources=None, fail=None):
+    asked = []
+
+    async def deep(question):
+        asked.append(question)
+        if fail:
+            raise fail
+        return report, sources if sources is not None else [
+            {"url": URL_A, "title": URL_A}, {"url": "file:///etc/passwd", "title": "x"}]
+
+    deep.asked = asked
+    return deep
+
+
+def test_deep_dive_drafts_from_report_and_cites_only_read_pages(store, tmp_path):
+    model = DraftOnly([_draft()])
+    deep = _deep()
+    res = _run(R.run_deep_dive(model, deep, store=store, root=tmp_path, focus="FPGA tooling"))
+    assert res.status == "created" and len(res.created) == 1
+    assert "FPGA tooling" in deep.asked[0]
+    p = store.get(res.created[0])
+    assert p["status"] == "pending" and p["source"] == "research"
+    assert p["sources"] == [URL_A]                    # made-up URL from the draft dropped
+    msgs = model.calls[0]
+    report_msgs = [m for m in msgs if "Verilator has a lint mode" in m["content"]]
+    assert report_msgs and all(m["role"] != "system" for m in report_msgs)
+    assert "file:///etc/passwd" not in json.dumps(msgs)
+    kinds = [e["kind"] for e in activity.recent()]
+    assert {"research.started", "research.fetched", "research.done"} <= set(kinds)
+
+
+@pytest.mark.parametrize("deep,needle", [
+    (_deep(fail=RuntimeError("no background model is configured")), "no background model"),
+    (_deep(report=""), "no usable report"),
+    (_deep(sources=[]), "no usable report"),
+])
+def test_deep_dive_failures_create_nothing(store, tmp_path, deep, needle):
+    model = DraftOnly([_draft()])
+    res = _run(R.run_deep_dive(model, deep, store=store, root=tmp_path))
+    assert res.status == "error" and needle in res.message
+    assert store.list() == [] and model.calls == []
+
+
+def test_deep_report_is_capped(store, tmp_path):
+    model = DraftOnly([])
+    _run(R.run_deep_dive(model, _deep(report="x" * (R.REPORT_CHARS + 500)), store=store, root=tmp_path))
+    assert max(len(m["content"]) for m in model.calls[0]) < R.REPORT_CHARS + 2000
+
+
+def test_deep_dive_action_admin_only_and_routed(monkeypatch):
+    from src.builtin_actions import BUILTIN_ACTIONS, TaskNoop
+    from src.task_action_policy import ADMIN_ONLY_TASK_ACTIONS
+    from src.selfimprove import actions
+    import src.selfimprove.service as service
+
+    assert BUILTIN_ACTIONS["selfimprove_deep_dive"] is actions.action_selfimprove_deep_dive
+    assert "selfimprove_deep_dive" in ADMIN_ONLY_TASK_ACTIONS
+    seen = {}
+
+    async def fake(owner=None, **kw):
+        seen.update(kw)
+        return {"status": "nothing_new", "message": "0 new"}
+
+    monkeypatch.setattr(service, "run_deep_dive", fake)
+    with pytest.raises(TaskNoop):
+        _run(actions.action_selfimprove_deep_dive("admin", focus="FPGA"))
+    assert seen["focus"] == "FPGA"
+
+
+def test_deep_researcher_uses_research_model_and_reports_sources(store, monkeypatch):
+    import src.deep_research as dr
+    import src.interactive_gate as gate
+    import src.task_endpoint as te
+    from src.selfimprove import bgmodel
+
+    made = {}
+
+    class FakeResearcher:
+        def __init__(self, **kw):
+            made.update(kw)
+            self.analyzed_urls = [{"url": URL_A, "title": "lint"}, {"title": "no url"}]
+
+        async def research(self, question):
+            return "report"
+
+    async def quiet(_reason):
+        return None
+
+    monkeypatch.setattr(dr, "DeepResearcher", FakeResearcher)
+    monkeypatch.setattr(gate, "wait_for_interactive_quiet", quiet)
+    monkeypatch.setattr(te, "resolve_task_candidates",
+                        lambda **kw: [(kw.get("override_url") or "http://d/v1",
+                                       kw.get("override_model") or "default", {"h": "1"})])
+    monkeypatch.delenv("ODYSSEUS_BG_ENDPOINT", raising=False)
+    monkeypatch.delenv("ODYSSEUS_BG_MODEL", raising=False)
+    monkeypatch.setattr(P, "_store", store)
+    bgmodel.set_job_config("research", "http://10.0.0.2:11434/v1", "small-model")
+    report, sources = _run(R.deep_researcher("admin")("q"))
+    assert report == "report" and sources == [{"url": URL_A, "title": "lint"}]
+    assert made["llm_model"] == "small-model" and made["llm_endpoint"] == "http://10.0.0.2:11434/v1"
+    assert made["max_time"] == R.DEEP_MAX_TIME
+    assert bgmodel.last_calls()["research"]["ok"] is True

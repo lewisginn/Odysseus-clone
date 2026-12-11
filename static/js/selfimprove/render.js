@@ -227,6 +227,9 @@ export const AUTOMATIONS = [
   { action: 'selfimprove_research', name: 'Self-Improve: research', label: 'Research new improvements',
     note: 'Read-only web search; drafts proposals for you to review.',
     task: { schedule: 'daily', scheduled_time: '03:00' }, describe: 'daily at 03:00' },
+  { action: 'selfimprove_deep_dive', name: 'Self-Improve: weekly deep dive', label: 'Deep research once a week',
+    note: 'Several rounds of read-only research (up to 15 min); drafts proposals from the report.',
+    task: { schedule: 'weekly', scheduled_day: 6, scheduled_time: '02:30' }, describe: 'Sundays at 02:30' },
   { action: 'selfimprove_queue', name: 'Self-Improve: run queue', label: 'Work through the approved queue',
     note: 'Runs approved items one at a time when you are idle.',
     task: { schedule: 'cron', cron_expression: '0 * * * *' }, describe: 'every hour' },
@@ -241,7 +244,10 @@ export function automationTaskBody(a) {
 
 export function scheduleText(t) {
   if (!t) return 'Not scheduled';
-  const when = t.schedule === 'cron' ? `cron ${t.cron_expression}` : `${t.schedule} at ${t.scheduled_time}`;
+  const days = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays'];
+  const when = t.schedule === 'cron' ? `cron ${t.cron_expression}`
+    : t.schedule === 'weekly' && days[t.scheduled_day] ? `${days[t.scheduled_day]} at ${t.scheduled_time}`
+    : `${t.schedule} at ${t.scheduled_time}`;
   const state = t.status === 'paused' ? ' (paused)' : '';
   return `Scheduled ${when}${state}`;
 }

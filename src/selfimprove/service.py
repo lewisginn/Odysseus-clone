@@ -50,3 +50,15 @@ async def run_research(owner: Optional[str] = None, *, focus: Optional[str] = No
     result = await research_mod.run_research(complete, search or research_mod.web_search(),
                                              focus=focus, fetch=fetch)
     return result.as_dict()
+
+
+async def run_deep_dive(owner: Optional[str] = None, *, focus: Optional[str] = None,
+                        model: Optional[str] = None, endpoint_url: Optional[str] = None,
+                        deep=None) -> Dict[str, Any]:
+    from src.selfimprove import research as research_mod
+
+    complete = rewrite_mod.model_complete(owner, max_tokens=3000, job="research",
+                                          override_model=model, override_url=endpoint_url)
+    result = await research_mod.run_deep_dive(complete, deep or research_mod.deep_researcher(owner),
+                                              focus=focus)
+    return result.as_dict()

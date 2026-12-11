@@ -39,6 +39,8 @@ export async function render(el, ctx) {
       <input id="si-research-focus" placeholder="Research focus (optional)" maxlength="300" aria-label="Research focus" class="si-field si-field-sm" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">
       <button class="memory-toolbar-btn" data-act="p-research" ${data.research_running ? 'disabled' : ''}
         title="Search the web (read-only) for tools and features to add, and draft proposals">${data.research_running ? 'Researching…' : 'Research now'}</button>
+      <button class="memory-toolbar-btn" data-act="p-deep" ${data.research_running ? 'disabled' : ''}
+        title="Several rounds of read-only research on the focus (up to 15 minutes), then proposals drafted from the report">Deep dive</button>
       <button class="memory-toolbar-btn" data-act="p-new">New proposal</button>
     </div>
     <div id="si-status" class="si-status"></div>
@@ -87,6 +89,11 @@ export async function onAction(act, pid, el, ctx) {
       await api('/research/run', { method: 'POST',
         body: { focus: el.querySelector('#si-research-focus')?.value.trim() || null } });
       ctx.setStatus('Research started. New proposals appear here when it finishes.');
+      return true;
+    case 'p-deep':
+      await api('/research/run', { method: 'POST',
+        body: { focus: el.querySelector('#si-research-focus')?.value.trim() || null, deep: true } });
+      ctx.setStatus('Deep dive started. It can take up to 15 minutes; proposals appear here when it finishes.');
       return true;
     default: return false;
   }

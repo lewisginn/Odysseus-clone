@@ -19,6 +19,11 @@ ACTION_INFO = {
         "add; drafts up to 3 proposals into Suggestions. Nothing runs until you approve one. "
         "Optional kwarg: focus."
     ),
+    "selfimprove_deep_dive": (
+        "Self-Improve: one multi-round, read-only deep research run (upstream Deep Research) "
+        "on a focus, then up to 3 proposals drafted from its report into Suggestions. Takes up "
+        "to 15 minutes; schedule it weekly. Optional kwarg: focus."
+    ),
     "selfimprove_queue": (
         "Self-Improve: work through approved proposals one at a time. Each runs on its own git "
         "branch and worktree, must pass the policy, syntax, test and eval gates, and only then "
@@ -51,6 +56,17 @@ async def action_selfimprove_research(owner: str = "", **kwargs) -> Tuple[str, b
     return f"Research: {result['message']}", result["status"] == "created"
 
 
+async def action_selfimprove_deep_dive(owner: str = "", **kwargs) -> Tuple[str, bool]:
+    from src.builtin_actions import TaskNoop
+    from src.selfimprove.service import run_deep_dive
+
+    result = await run_deep_dive(owner or None, focus=kwargs.get("focus"),
+                                 model=kwargs.get("model"), endpoint_url=kwargs.get("endpoint_url"))
+    if result["status"] == "nothing_new":
+        raise TaskNoop(result["message"])
+    return f"Deep dive: {result['message']}", result["status"] == "created"
+
+
 async def action_selfimprove_queue(owner: str = "", **kwargs) -> Tuple[str, bool]:
     from src.builtin_actions import TaskNoop
     from src.selfimprove.runner import run_queue
@@ -66,6 +82,7 @@ async def action_selfimprove_queue(owner: str = "", **kwargs) -> Tuple[str, bool
 ACTIONS = {
     "selfimprove_rewrite": action_selfimprove_rewrite,
     "selfimprove_research": action_selfimprove_research,
+    "selfimprove_deep_dive": action_selfimprove_deep_dive,
     "selfimprove_queue": action_selfimprove_queue,
 }
 

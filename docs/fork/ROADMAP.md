@@ -66,8 +66,11 @@ cached), and gives up to 3000 characters of each to the model as untrusted conte
 Only search-result URLs are fetched, and proposals may still cite only those URLs.
 Every run logs `research.fetched` with the URLs.
 
-Still open: optionally hand a focus to upstream's `DeepResearcher` for one deep dive
-per week.
+Also built: a **Deep dive** button next to Research now, and a `selfimprove_deep_dive`
+action offered in Settings → Automation as Sundays at 02:30. It hands the focus to
+upstream's `DeepResearcher` (up to 6 rounds, 15 minutes) on the research job's model,
+then drafts up to 3 proposals from its report. The report reaches the drafting model as
+untrusted context, and proposals may cite only pages the researcher actually read.
 
 ## 5. Merge-to-running-branch button (done)
 

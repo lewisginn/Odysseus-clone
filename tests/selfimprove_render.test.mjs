@@ -142,7 +142,11 @@ test('proposalCard shows merge commit or failure reason', () => {
 import { AUTOMATIONS, automationRow, automationTaskBody, scheduleText } from '../static/js/selfimprove/render.js';
 
 test('automation presets build valid task bodies', () => {
-  assert.deepEqual(AUTOMATIONS.map(a => a.action), ['selfimprove_research', 'selfimprove_queue', 'selfimprove_rewrite']);
+  assert.deepEqual(AUTOMATIONS.map(a => a.action),
+    ['selfimprove_research', 'selfimprove_deep_dive', 'selfimprove_queue', 'selfimprove_rewrite']);
+  const weekly = automationTaskBody(AUTOMATIONS[1]);
+  assert.equal(weekly.schedule, 'weekly');
+  assert.equal(weekly.scheduled_day, 6);
   for (const a of AUTOMATIONS) {
     const b = automationTaskBody(a);
     assert.equal(b.task_type, 'action');
@@ -155,6 +159,7 @@ test('automation presets build valid task bodies', () => {
 test('automation rows reflect task state', () => {
   assert.equal(scheduleText(null), 'Not scheduled');
   assert.equal(scheduleText({ schedule: 'daily', scheduled_time: '03:00', status: 'active' }), 'Scheduled daily at 03:00');
+  assert.equal(scheduleText({ schedule: 'weekly', scheduled_day: 6, scheduled_time: '02:30', status: 'active' }), 'Scheduled Sundays at 02:30');
   assert.equal(scheduleText({ schedule: 'cron', cron_expression: '0 * * * *', status: 'paused' }), 'Scheduled cron 0 * * * * (paused)');
   const a = AUTOMATIONS[0];
   assert.match(automationRow(a, null), /data-act="auto-add" data-id="selfimprove_research"/);

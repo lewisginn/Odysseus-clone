@@ -22,7 +22,7 @@ import difflib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from src.selfimprove import activity
 from src.selfimprove.jsonreply import extract_object
@@ -38,6 +38,8 @@ from src.selfimprove.rewrite import screen_candidate
 
 Complete = Callable[[List[Dict[str, Any]]], Awaitable[str]]
 Fetch = Callable[[str], Awaitable[Optional[str]]]
+# question -> (report, [{"url", "title"}]) for the sources it actually read
+Deep = Callable[[str], Awaitable[Tuple[str, List[Dict[str, str]]]]]
 Search = Callable[[str], Awaitable[List[Dict[str, Any]]]]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -52,6 +54,9 @@ SNIPPET_CHARS = 400
 FETCH_PER_QUERY = 2
 MAX_FETCHES = 6
 PAGE_CHARS = 3000
+REPORT_CHARS = 12000      # deep-dive report given to the drafting model
+DEEP_MAX_TIME = 900       # seconds one deep dive may spend researching
+DEEP_MAX_ROUNDS = 6
 OPTIONS_KEY = "research_options"
 DEFAULT_OPTIONS = {"fetch_pages": False}
 REVIEW_NOTE = "Drafted by background research from web results. Check the sources before approving."
@@ -123,7 +128,8 @@ def parse_queries(reply: str) -> List[str]:
 
 
 def build_draft_messages(summary: Dict[str, Any],
-                         results: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+                         results: Dict[str, List[Dict[str, Any]]],
+                         report: Optional[str] = None) -> List[Dict[str, Any]]:
     from src.prompt_security import untrusted_context_message
 
     lines = []
@@ -134,12 +140,17 @@ def build_draft_messages(summary: Dict[str, Any],
                          f"{str(h.get('snippet', ''))[:SNIPPET_CHARS]}")
             if h.get("page"):
                 lines.append("  Page text (excerpt):\n  " + str(h["page"])[:PAGE_CHARS].replace("\n", "\n  "))
-    return [
+    messages = [
         {"role": "system", "content": _DRAFT_SYSTEM},
         {"role": "user", "content": "What the app has now:\n" + json.dumps(summary, indent=1)},
+    ]
+    if report:
+        messages.append(untrusted_context_message("deep research report", str(report)[:REPORT_CHARS]))
+    messages += [
         untrusted_context_message("web search results", "\n".join(lines)),
         {"role": "user", "content": "Draft the proposals as JSON now."},
     ]
+    return messages
 
 
 def is_duplicate(title: str, existing: List[str]) -> bool:
@@ -261,9 +272,18 @@ async def run_research(complete: Complete, search: Search, *,
     if fetch is not None:
         await _read_pages(results, fetch)
 
+    return await _draft_and_store(complete, summary, results, store, existing, queries,
+                                  max_proposals=max_proposals)
+
+
+async def _draft_and_store(complete: Complete, summary: Dict[str, Any],
+                           results: Dict[str, List[Dict[str, Any]]], store: ProposalStore,
+                           existing: List[str], queries: List[str], *, max_proposals: int,
+                           report: Optional[str] = None, label: str = "Research") -> ResearchResult:
+    """Ask the model for proposals citing only ``results`` URLs, then store the new ones."""
     allowed = {h["url"] for hits in results.values() for h in hits}
     try:
-        drafts = parse_drafts(await complete(build_draft_messages(summary, results)), allowed)
+        drafts = parse_drafts(await complete(build_draft_messages(summary, results, report)), allowed)
     except Exception as exc:
         activity.log("research.error", f"Could not draft proposals: {exc}", detail={"queries": queries})
         return ResearchResult("error", f"could not draft proposals: {exc}", queries)
@@ -291,9 +311,78 @@ async def run_research(complete: Complete, search: Search, *,
 
     status = "created" if created else "nothing_new"
     msg = f"{len(created)} new proposal(s), {len(skipped)} skipped"
-    activity.log("research.done", f"Research finished: {msg}",
+    activity.log("research.done", f"{label} finished: {msg}",
                  detail={"queries": queries, "skipped": skipped})
     return ResearchResult(status, msg, queries, created, skipped)
+
+
+# -- weekly deep dive (upstream DeepResearcher) ----------------------------------
+
+def deep_question(summary: Dict[str, Any]) -> str:
+    focus = summary.get("focus") or "tools, skills and MCP servers a local AI workspace could add"
+    have = ", ".join((summary.get("skills") or [])[:30] + (summary.get("mcp_servers") or [])[:20])
+    return (f"What open-source tools, agent skills or MCP servers would most improve a self-hosted, "
+            f"local-model AI assistant in this area: {focus}? Prefer things that run locally on "
+            f"Windows with no paid service, say how each is installed and used, and note risks. "
+            f"It already has: {have or 'the basics'}.")
+
+
+async def run_deep_dive(complete: Complete, deep: Deep, *,
+                        store: Optional[ProposalStore] = None,
+                        focus: Optional[str] = None,
+                        root: Path = REPO_ROOT,
+                        max_proposals: int = MAX_PROPOSALS) -> ResearchResult:
+    """One multi-round research run on ``focus``, then proposals drafted from its report.
+
+    Read-only like ``run_research``: the researcher searches and reads pages,
+    nothing is installed or changed, and proposals may cite only pages it read.
+    """
+    store = store or get_proposal_store()
+    existing = store.titles()
+    summary = capability_summary(root, existing, focus)
+    question = deep_question(summary)
+    activity.log("research.started", "Deep dive started",
+                 detail={"focus": summary["focus"], "question": question})
+    try:
+        report, sources = await deep(question)
+    except Exception as exc:
+        activity.log("research.error", f"Deep dive failed: {exc}")
+        return ResearchResult("error", f"deep research failed: {exc}", [question])
+    hits = [{"title": str(src.get("title") or "")[:200], "url": str(src.get("url") or ""), "snippet": ""}
+            for src in sources or [] if str(src.get("url") or "").startswith(("http://", "https://"))]
+    if not str(report or "").strip() or not hits:
+        activity.log("research.error", "Deep dive produced no report or read no pages; "
+                     "is a search provider configured?", detail={"sources": len(hits)})
+        return ResearchResult("error", "deep research produced no usable report", [question])
+    activity.log("research.fetched", f"Deep dive read {len(hits)} page(s)",
+                 detail={"urls": [h["url"] for h in hits][:40]})
+    results = {"Deep research: " + (summary["focus"] or "general"): hits[:40]}
+    return await _draft_and_store(complete, summary, results, store, existing, [question],
+                                  max_proposals=max_proposals, report=str(report),
+                                  label="Deep dive")
+
+
+def deep_researcher(owner: Optional[str] = None, *, max_time: int = DEEP_MAX_TIME) -> Deep:
+    """A ``Deep`` backed by upstream's DeepResearcher on the research job's model."""
+    async def _deep(question: str):
+        from src.deep_research import DeepResearcher
+        from src.interactive_gate import wait_for_interactive_quiet
+        from src.selfimprove.bgmodel import overrides, tracked
+        from src.task_endpoint import resolve_task_candidates
+
+        candidates = resolve_task_candidates(owner=owner, **overrides("research"))
+        if not candidates:
+            raise RuntimeError("no background model is configured")
+        url, model, headers = candidates[0]
+        await wait_for_interactive_quiet("selfimprove deep dive")
+        researcher = DeepResearcher(llm_endpoint=url, llm_model=model, llm_headers=headers,
+                                    max_rounds=DEEP_MAX_ROUNDS, max_time=max_time)
+        report = await tracked("research", researcher.research(question))
+        sources = [{"url": a.get("url", ""), "title": a.get("title", "")}
+                   for a in researcher.analyzed_urls if a.get("url")]
+        return report, sources
+
+    return _deep
 
 
 async def _read_pages(results: Dict[str, List[Dict[str, Any]]], fetch: Fetch) -> None:

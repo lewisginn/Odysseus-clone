@@ -74,11 +74,12 @@ The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored and must 
 
 ### Scheduled actions
 
-All three are admin-only and show up in Tasks.
+All four are admin-only and show up in Tasks.
 
 | Action | Does | Suggested schedule |
 |---|---|---|
 | `selfimprove_research` | Read-only research that drafts proposals as pending | daily 03:00 |
+| `selfimprove_deep_dive` | One multi-round upstream Deep Research run on a focus (up to 15 min), then proposals from its report | Sundays 02:30 |
 | `selfimprove_queue` | Runs approved items one at a time and waits until you're idle | hourly |
 | `selfimprove_rewrite` | Refines instructions from new feedback (needs at least 3 items) | daily 04:00 |
 

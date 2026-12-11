@@ -11,6 +11,7 @@ ADMIN_ONLY_TASK_ACTIONS = frozenset({
     "selfimprove_rewrite",
     "selfimprove_research",
     "selfimprove_queue",
+    "selfimprove_deep_dive",
 })
 
 

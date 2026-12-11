@@ -26,7 +26,7 @@ from src.selfimprove.models import ensure_tables
 from src.selfimprove import activity
 from src.selfimprove.feedback import FeedbackError, get_feedback_store
 from src.selfimprove.proposals import EFFORTS, KINDS, ProposalError, get_proposal_store
-from src.selfimprove.service import evaluate_version, run_research, run_rewrite
+from src.selfimprove.service import evaluate_version, run_deep_dive, run_research, run_rewrite
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ class ProposalPatch(BaseModel):
 
 class ResearchRequest(BaseModel):
     focus: Optional[str] = Field(default=None, max_length=300)
+    deep: bool = False   # one multi-round DeepResearcher run instead of search snippets
 
 
 class QueueRunRequest(BaseModel):
@@ -398,11 +399,13 @@ def setup_selfimprove_routes() -> APIRouter:
         if _research_task and not _research_task.done():
             return {"status": "running"}
         focus = (req.focus if req else None) or None
+        deep = bool(req and req.deep)
 
         async def _run():
             try:
-                result = await run_research(focus=focus)
-                logger.info("Manual research cycle: %s", result.get("status"))
+                result = await (run_deep_dive(focus=focus) if deep else run_research(focus=focus))
+                logger.info("Manual %s: %s", "deep dive" if deep else "research cycle",
+                            result.get("status"))
             except Exception:
                 logger.exception("Manual research cycle failed")
                 activity.log("research.error", "Research cycle crashed; see server log")

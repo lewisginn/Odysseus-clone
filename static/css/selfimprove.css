@@ -88,6 +88,13 @@
   box-shadow: 0 8px 30px rgba(0, 0, 0, .35);
 }
 
-/* Settings: per-job model rows */
-.si-job > summary { cursor: pointer; list-style-position: inside; }
-.si-job[open] > summary { margin-bottom: var(--ui-space-2); }
+/* Settings: per-job model rows. Upstream styles every <details>/<summary>
+   globally (research sections); these are plain compact cards instead. */
+#selfimprove-modal details.si-job { margin: 0; padding: var(--ui-space-2) var(--ui-space-3);
+  background: none; border: var(--ui-border-width, 1px) solid var(--border); border-radius: var(--ui-radius); }
+#selfimprove-modal details.si-job > summary { padding: 0; background: none; border: 0; color: inherit;
+  font-size: inherit; display: flex; gap: var(--ui-space-2); align-items: baseline; flex-wrap: wrap; }
+#selfimprove-modal details.si-job > summary::before { content: "▸"; opacity: .7; }
+#selfimprove-modal details.si-job[open] > summary::before { content: "▾"; }
+#selfimprove-modal details.si-job[open] > summary { margin-bottom: var(--ui-space-3); }
+#selfimprove-modal #si-jobs { gap: var(--ui-space-2); }

@@ -41,9 +41,11 @@ Built: `ODYSSEUS_SELFIMPROVE_SANDBOX=docker` (`src/selfimprove/sandbox.py`). The
 
 Also built: a `git-safety` tripwire (planted hooks or command-running git config are removed and fail the item), and safe flags on every runner git call. Also built: an `integrity` gate. Files must be unchanged after the gates run, which closes the hole where a test rewrote an approved file after the policy check (relevant in `none` mode).
 
+Also built: gate timeouts kill the whole process tree, an item timeout kills the gate still running, and a crash mid-item has its git settings checked at the next start.
+
 Still open:
-- `wsl` backend for machines without Docker Desktop.
 - Build and run the real image on the 4080 box (`python:3.14.9-slim` base, same as upstream's image).
+- Dropped: a separate `wsl` backend. Docker Desktop on Windows already runs on WSL2, so the Docker backend covers that machine; a second path would be one more thing to keep secure.
 
 ## 3. Behavioural evals for MCP and core items (done)
 

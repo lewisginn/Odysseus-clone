@@ -36,7 +36,7 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 
 Built: `ODYSSEUS_SELFIMPROVE_SANDBOX=docker` (`src/selfimprove/sandbox.py`). The tests and MCP gates run in a throwaway container: no network, no capabilities, read-only worktree, tmpfs `/tmp`, non-root, pids/CPU/memory caps, no host environment. Missing Docker or image fails the item rather than falling back. The image comes from `docker/selfimprove-sandbox/Dockerfile` via `scripts/selfimprove_build_sandbox.ps1`. Tested against real containers here (network blocked, writes to the worktree refused, host paths absent, a spinning process killed, an MCP server's socket call fails), using an offline image with bind-mounted Python since this environment can't pull images.
 
-Also built: an `integrity` gate. Files must be unchanged after the gates run, which closes the hole where a test rewrote an approved file after the policy check (relevant in `none` mode).
+Also built: a `git-safety` tripwire (planted hooks or command-running git config are removed and fail the item), and safe flags on every runner git call. Also built: an `integrity` gate. Files must be unchanged after the gates run, which closes the hole where a test rewrote an approved file after the policy check (relevant in `none` mode).
 
 Still open:
 - `wsl` backend for machines without Docker Desktop.

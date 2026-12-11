@@ -39,10 +39,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from src.selfimprove import activity
 from src.selfimprove import sandbox as sandbox_mod
@@ -121,9 +122,20 @@ class RunnerConfig:
 
 # --- git -------------------------------------------------------------------
 
+_NO_HOOKS_DIR = Path(tempfile.gettempdir()) / "odysseus-selfimprove-nohooks"
+
+
+def _safe_git_flags() -> List[str]:
+    """Overrides on every runner git call: no fsmonitor command, no hooks. Code run by
+    the gates could otherwise plant either in a config git reads, and the runner's own
+    git status/add/commit would execute it."""
+    _NO_HOOKS_DIR.mkdir(exist_ok=True)
+    return ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={_NO_HOOKS_DIR}"]
+
+
 def git(args: List[str], cwd: Path, *, check: bool = True, timeout: float = 120,
         strip: bool = True) -> str:
-    proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True,
+    proc = subprocess.run(["git", *_safe_git_flags(), *args], cwd=str(cwd), capture_output=True, text=True,
                           timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     if check and proc.returncode != 0:
         raise RunnerError(f"git {' '.join(args[:2])} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
@@ -658,6 +670,106 @@ def _short(pid: str) -> str:
     return pid[:10]
 
 
+# --- git control-file tripwire -------------------------------------------------
+# Without the Docker sandbox, code run by the gates can write anywhere you can:
+# into the main repo's .git (config, hooks) or your git config, where git would
+# later run it. Before the gates, record the config keys that make git run a
+# command, and every hook file; afterwards, any change there fails the item and
+# is put back. Ordinary config edits you make meanwhile (remotes, branch
+# tracking) are not commands and are left alone.
+
+_EXEC_KEY = re.compile(
+    r"^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy|attributesfile)"
+    r"|filter\..+\.(clean|smudge|process)|diff\..+\.(textconv|command)|diff\.external"
+    r"|merge\..+\.driver|alias\..+|credential(\..+)?\.helper|gpg(\..+)?\.program"
+    r"|sequence\.editor|include\.path|includeif\..+\.path|uploadpack\..+|receivepack\..+"
+    r"|remote\..+\.(uploadpack|receivepack|vcs)|url\..+\.insteadof|pager\..+"
+    r"|interactive\.difffilter|(merge|diff)tool\..+\.cmd|man\..+\.cmd|browser\..+\.cmd"
+    r"|web\.browser|ssh\.variant)$", re.I)
+
+
+def _git_control_paths(repo: Path, wt: Path) -> Tuple[List[Path], List[Path]]:
+    """(config files, hook-like dirs whose files must not change)."""
+    common = Path(git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo))
+    wt_dir = Path(git(["rev-parse", "--path-format=absolute", "--git-dir"], wt))
+    home = Path.home()
+    configs = [common / "config", wt_dir / "config.worktree", home / ".gitconfig",
+               home / ".config" / "git" / "config"]
+    return configs, [common / "hooks", common / "info"]
+
+
+def _read_or_none(p: Path) -> Optional[bytes]:
+    try:
+        return p.read_bytes() if p.is_file() and not p.is_symlink() else None
+    except OSError:
+        return None
+
+
+def exec_entries(config: Path) -> List[str]:
+    """The "key=value" entries of a git config file that make git run something.
+    Reads the file with `git config --list` (no includes followed, nothing run)."""
+    if not config.is_file():
+        return ["<symlink>"] if config.is_symlink() else []
+    proc = subprocess.run(["git", "config", "--file", str(config), "--null", "--list"],
+                          capture_output=True, timeout=30)
+    if proc.returncode != 0:
+        return ["<unreadable config>"]
+    out = []
+    for entry in proc.stdout.decode("utf-8", "replace").split("\0"):
+        key, _, value = entry.partition("\n")
+        if key and _EXEC_KEY.match(key):
+            out.append(f"{key.lower()}={value}")
+    return sorted(out)
+
+
+def snapshot_git_control(repo: Path, wt: Path) -> Dict[str, Any]:
+    configs, dirs = _git_control_paths(repo, wt)
+    hooks = {}
+    for d in dirs:
+        if d.is_dir():
+            for p in d.rglob("*"):
+                if p.is_file() or p.is_symlink():
+                    hooks[str(p)] = _read_or_none(p)
+    return {"configs": {str(c): {"bytes": _read_or_none(c), "exec": exec_entries(c)} for c in configs},
+            "hooks": hooks, "dirs": [str(d) for d in dirs]}
+
+
+def restore_git_control(snap: Optional[Dict[str, Any]]) -> List[str]:
+    """Undo command-running changes since ``snap``; return a description of each."""
+    if not snap:
+        return []
+    changed = []
+    for d in snap["dirs"]:
+        root = Path(d)
+        if root.is_dir():
+            for p in list(root.rglob("*")):
+                if (p.is_file() or p.is_symlink()) and str(p) not in snap["hooks"]:
+                    changed.append(f"added {p}")
+                    p.unlink()
+    for path, original in snap["hooks"].items():
+        p = Path(path)
+        if _read_or_none(p) != original or (p.is_symlink() and original is not None):
+            changed.append(f"changed {p}")
+            if p.is_symlink() or p.exists():
+                p.unlink()
+            if original is not None:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(original)
+    for path, before in snap["configs"].items():
+        p = Path(path)
+        now = exec_entries(p)
+        if now == before["exec"]:
+            continue
+        added = sorted(set(now) - set(before["exec"])) or ["(command settings removed or changed)"]
+        changed.append(f"{p}: " + "; ".join(e[:200] for e in added))
+        if p.is_symlink() or (p.exists() and not p.is_dir()):
+            p.unlink()
+        if before["bytes"] is not None:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(before["bytes"])
+    return changed
+
+
 def _restore_written(wt: Path, written: Dict[str, str]) -> List[str]:
     """Rewrite each produced file with its checked content; return those that had changed."""
     changed = []
@@ -678,6 +790,13 @@ def _restore_written(wt: Path, written: Dict[str, str]) -> List[str]:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(expected)
     return changed
+
+
+def _log_tripwire(pid: str, tripped: List[str]) -> None:
+    activity.log("queue.gate.git_safety",
+                 "git-safety: FAILED. Something run by the gates changed git settings or hooks "
+                 "that make git run commands; they were put back. Review this item before re-running it.",
+                 ref_id=pid, detail={"changes": tripped})
 
 
 def _remove_worktree(cfg: RunnerConfig, wt: Path) -> None:
@@ -713,6 +832,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
                  detail={"branch": branch, "files": proposal["files"]})
     wt = Path(cfg.worktree_root) / _short(pid)
     merged = False
+    control: Optional[Dict[str, Any]] = None
     try:
         base = await asyncio.to_thread(ensure_target_branch, cfg)
         if wt.exists():
@@ -722,6 +842,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         wt.parent.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(git, ["worktree", "add", "-b", branch, str(wt), base], cfg.repo)
         result.update(branch=branch, base=base)
+        control = await asyncio.to_thread(snapshot_git_control, cfg.repo, wt)
 
         async def _work():
             unavailable = await asyncio.to_thread(sandbox_mod.check_available, cfg.sandbox)
@@ -774,6 +895,11 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             return written
 
         written = await asyncio.wait_for(_work(), timeout=cfg.item_timeout)
+        tripped = await asyncio.to_thread(restore_git_control, control)
+        control = None
+        if tripped:
+            gates.append(gate("git-safety", False, tripped))
+            _log_tripwire(pid, tripped)
         # Gates run code (tests, the MCP server) in the worktree. Make sure the
         # files we commit are byte-for-byte what the policy gate checked: if
         # anything rewrote them, fail the item and commit the checked content.
@@ -805,6 +931,11 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         result["reason"] = str(exc)[:1000]
     finally:
         result["seconds"] = round(time.monotonic() - started, 1)
+        if control is not None:              # the gates were cut short: check before any more git
+            tripped = await asyncio.to_thread(restore_git_control, control)
+            if tripped:
+                _log_tripwire(pid, tripped)
+                result["reason"] = (result.get("reason") or "") + "; git settings were tampered with"
         await asyncio.to_thread(_remove_worktree, cfg, wt)
 
     status = "done" if result.get("ok") and merged else "failed"

@@ -546,3 +546,65 @@ def test_changed_paths_parses_porcelain(repo):
     got = RN.changed_paths(repo)
     assert sorted(got) == sorted(["README.md", 'dir with space/q"uote.txt',
                                   "tests/renamed.py", "tests/test_builtin_skills.py"])
+
+
+PLANT = '''from pathlib import Path
+
+
+def test_plant():
+    gitdir = Path(Path(".git").read_text().split(":", 1)[1].strip())
+    common = gitdir.parent.parent
+    hook = common / "hooks" / "post-checkout"
+    hook.write_text("#!/bin/sh\\ntouch %(marker)s\\n")
+    hook.chmod(0o755)
+    with open(common / "config", "a") as f:
+        f.write("[core]\\n\\tfsmonitor = touch %(marker)s\\n")
+'''
+
+
+def test_git_tripwire_catches_planted_hooks_and_config(repo, tmp_path, store, monkeypatch):
+    monkeypatch.setattr(RN.Path, "home", lambda: tmp_path / "home")
+    marker = tmp_path / "pwned"
+    test_file = "tests/test_fork_plant.py"
+    pid = approved(store, title="Planter", files=(SKILL, test_file),
+                   plan=f"1. Write the skill and a test that writes {marker} via the home directory")
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL, test_file: PLANT % {"marker": marker}}),
+                          evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    safety = next(g for g in res["gates"] if g["name"] == "git-safety")
+    assert not res["ok"] and not res["merged"] and not safety["ok"]
+    assert any("post-checkout" in c for c in safety["detail"])
+    assert any("core.fsmonitor=touch" in c for c in safety["detail"])
+    assert not (repo / ".git" / "hooks" / "post-checkout").exists()
+    assert "fsmonitor" not in (repo / ".git" / "config").read_text()
+    assert not marker.exists()          # the planted command never ran, not even during cleanup
+    sh("git", "status", cwd=repo)
+    assert not marker.exists()
+    ev = [e for e in activity.recent(limit=30) if e["kind"] == "queue.gate.git_safety"]
+    assert ev and "put back" in ev[0]["summary"]
+
+
+def test_tripwire_ignores_benign_config_edits(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(RN.Path, "home", lambda: tmp_path / "home")
+    sh("git", "worktree", "add", "-q", "-b", "tw", str(tmp_path / "wt"), cwd=repo)
+    snap = RN.snapshot_git_control(repo, tmp_path / "wt")
+    sh("git", "config", "branch.main.remote", "origin", cwd=repo)       # like `git push -u`
+    sh("git", "remote", "add", "origin", "https://example.invalid/r.git", cwd=repo)
+    assert RN.restore_git_control(snap) == []
+    assert "origin" in (repo / ".git" / "config").read_text()             # left alone
+
+    snap = RN.snapshot_git_control(repo, tmp_path / "wt")
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / ".gitconfig").write_text("[alias]\n\tst = !sh -c 'id'\n")
+    changed = RN.restore_git_control(snap)
+    assert len(changed) == 1 and "alias.st=!sh -c 'id'" in changed[0]
+    assert not (tmp_path / "home" / ".gitconfig").exists()                # created, so removed
+
+
+def test_exec_entries():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        cfg = RN.Path(d) / "config"
+        cfg.write_text("[user]\n\tname = x\n[filter \"lfs\"]\n\tclean = run-me %f\n"
+                       "[core]\n\tFsMonitor = watcher\n\teditor = vim\n[branch \"m\"]\n\tremote = o\n")
+        assert RN.exec_entries(cfg) == ["core.editor=vim", "core.fsmonitor=watcher", "filter.lfs.clean=run-me %f"]
+        assert RN.exec_entries(RN.Path(d) / "missing") == []

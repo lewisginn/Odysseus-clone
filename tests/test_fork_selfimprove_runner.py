@@ -1,6 +1,7 @@
 """Fork milestone 6: the queue runner, against a throwaway git repository."""
 
 import json
+import time
 import asyncio
 import subprocess
 import sys
@@ -647,3 +648,31 @@ def test_run_item_refuses_held_item_without_failing_it(repo, tmp_path, store):
                           cfg=cfg_for(repo, tmp_path)))
     assert "on hold" in res["reason"]
     assert store.get(pid)["status"] == "approved"
+
+
+GRANDCHILD = (
+    "import subprocess, sys, time\n"
+    "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+    "print('started', flush=True)\n"
+    "time.sleep(120)\n"
+)
+
+
+def test_timeout_ends_the_whole_process_tree(tmp_path):
+    started = time.monotonic()
+    proc = RN.run_limited([sys.executable, "-c", GRANDCHILD], tmp_path, timeout=2, memory_mb=0)
+    assert proc.returncode == 124 and "timed out" in proc.stderr
+    assert time.monotonic() - started < 20         # did not wait on the grandchild's pipe
+
+
+def test_clean_exit_reaps_background_children(tmp_path):
+    marker = tmp_path / "alive"
+    code = ("import subprocess, sys\n"
+            "subprocess.Popen([sys.executable, '-c', "
+            f"'import time, pathlib; time.sleep(3); pathlib.Path(r\"{marker}\").write_text(\"x\")'],"
+            " stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "print('done')\n")
+    proc = RN.run_limited([sys.executable, "-c", code], tmp_path, timeout=30, memory_mb=0)
+    assert proc.returncode == 0 and "done" in proc.stdout
+    time.sleep(4)
+    assert not marker.exists()

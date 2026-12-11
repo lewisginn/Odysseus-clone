@@ -238,12 +238,67 @@ def run_limited(cmd: List[str], cwd: Path, timeout: float, memory_mb: int,
     """Run a gate command: in the container sandbox if one is configured, else on the host."""
     if sandbox is not None and sandbox.enabled:
         return sandbox_mod.run(cmd, cwd, timeout, memory_mb, sandbox, host_python=host_python)
+    return run_tree(cmd, cwd, sandbox_env(cwd), timeout, preexec=_limits(timeout, memory_mb))
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the process and everything it started.
+
+    ``subprocess.run`` kills only the direct child on timeout and then waits
+    for the output pipes, which a surviving grandchild (a test that spawned a
+    server, say) keeps open forever. The child runs in its own process group /
+    session, so the whole tree can go.
+    """
     try:
-        return subprocess.run(cmd, cwd=str(cwd), env=sandbox_env(cwd), capture_output=True, text=True,
-                              timeout=timeout, preexec_fn=_limits(timeout, memory_mb),
-                              stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired as exc:
-        return subprocess.CompletedProcess(cmd, 124, exc.stdout or "", f"timed out after {timeout:.0f}s")
+        if os.name == "posix":
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def run_tree(cmd: List[str], cwd: Path, env: Dict[str, str], timeout: float,
+             preexec=None) -> subprocess.CompletedProcess:
+    """``subprocess.run`` with a timeout that ends the whole process tree."""
+    kwargs: Dict[str, Any] = {}
+    if os.name == "posix":
+        kwargs["start_new_session"] = True
+        if preexec is not None:
+            kwargs["preexec_fn"] = preexec
+    else:
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", errors="replace", **kwargs)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:   # pipes still held: give up on the output
+            out, err = "", ""
+            for pipe in (proc.stdout, proc.stderr):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+        return subprocess.CompletedProcess(cmd, 124, out or "", f"timed out after {timeout:.0f}s")
+    if os.name == "posix":
+        # A clean exit can still leave background children in the group.
+        try:
+            import signal
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    return subprocess.CompletedProcess(cmd, proc.returncode, out or "", err or "")
 
 
 def _tail(text: str, n: int = 1500) -> str:

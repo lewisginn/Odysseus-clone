@@ -67,7 +67,7 @@ def test_review_and_merge(repo):
     assert st["can_merge"] and st["current"] == "main" and st["head"] == head
     assert [c["proposal_id"] for c in st["commits"]] == [PID]
     d = IG.diff(cfg(repo))
-    assert "-1\n+2" in d["diff"] and not d["truncated"]
+    assert "-1\n+2" in d["diff"] and not d["truncated"] and d["head"] == head
 
     with pytest.raises(IG.IntegrationError, match="changed since you reviewed"):
         IG.merge("b" * 40, cfg(repo))
@@ -105,3 +105,7 @@ def test_merge_route_requires_full_sha():
     from routes.selfimprove_routes import MergeRequest
     with pytest.raises(Exception):
         MergeRequest(head="abc")
+
+
+def test_diff_without_branch(repo):
+    assert IG.diff(cfg(repo)) == {"diff": "", "truncated": False, "head": None}

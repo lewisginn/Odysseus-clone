@@ -271,7 +271,13 @@ export function integrationPanel(st, diff = null) {
   if (!st || !st.available || !st.exists || !(st.commits || []).length) return '';
   const commits = st.commits.map(c =>
     `<li><code>${esc(c.sha.slice(0, 10))}</code> ${esc(c.subject)}</li>`).join('');
-  const reason = st.can_merge ? '' : `<div class="si-warn">${esc(st.reason || '')}</div>`;
+  // With the diff open, Merge takes the commit that diff showed; if the queue
+  // has merged more since, make the owner look again rather than merge blind.
+  const moved = diff !== null && diff.head && diff.head !== st.head;
+  const head = diff !== null && diff.head ? diff.head : st.head;
+  const canMerge = st.can_merge && !moved;
+  const reason = moved ? '<div class="si-warn">The queue merged more since you opened this diff. Hide it and review again.</div>'
+    : st.can_merge ? '' : `<div class="si-warn">${esc(st.reason || '')}</div>`;
   const diffHtml = diff === null ? '' : `<pre class="si-integration-diff si-pre si-pre-code">${esc(diff.diff || '(empty)')}${diff.truncated ? '\n… (truncated)' : ''}</pre>`;
   return `
     <div class="si-integration si-card si-card-ok">
@@ -280,7 +286,7 @@ export function integrationPanel(st, diff = null) {
         <span style="opacity:.75">${esc(st.commits.length)} commit(s) on <code>${esc(st.branch)}</code></span>
         <span class="si-spacer"></span>
         <button type="button" class="memory-toolbar-btn" data-act="ig-diff">${diff === null ? 'Review diff' : 'Hide diff'}</button>
-        <button type="button" class="memory-toolbar-btn active" data-act="ig-merge" data-id="${esc(st.head || '')}" ${st.can_merge ? '' : 'disabled'}>Merge</button>
+        <button type="button" class="memory-toolbar-btn active" data-act="ig-merge" data-id="${esc(head || '')}" ${canMerge ? '' : 'disabled'}>Merge</button>
       </div>
       <ul class="si-list">${commits}</ul>
       ${reason}

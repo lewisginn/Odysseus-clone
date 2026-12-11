@@ -183,6 +183,12 @@ test('integrationPanel shows reviewable commits and gates the merge button', () 
   assert.match(blocked, /data-act="ig-merge"[^>]*disabled/);
   assert.match(blocked, /uncommitted changes/);
   assert.match(integrationPanel(st, { diff: '+<x>', truncated: true }), /\+&lt;x&gt;\n… \(truncated\)/);
+  // Merge takes the head the open diff showed; if the queue moved on, it is blocked.
+  const reviewed = integrationPanel(st, { diff: 'd', head: 'f'.repeat(40) });
+  assert.match(reviewed, new RegExp(`data-act="ig-merge" data-id="${'f'.repeat(40)}" >Merge`));
+  const moved = integrationPanel(st, { diff: 'd', head: 'e'.repeat(40) });
+  assert.match(moved, /data-act="ig-merge" data-id="e{40}" disabled/);
+  assert.match(moved, /merged more since you opened this diff/);
 });
 
 import { healthText, jobRow, lastCallText } from '../static/js/selfimprove/render.js';

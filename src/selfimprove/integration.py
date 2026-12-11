@@ -69,10 +69,19 @@ def _is_ancestor(repo, a: str, b: str) -> bool:
 
 
 def diff(cfg: Optional[RunnerConfig] = None) -> Dict[str, Any]:
+    """The diff to review, pinned to the integration commit it was taken at.
+
+    The UI merges that ``head``, so work the queue adds while you read is never
+    merged under a diff that didn't show it.
+    """
     cfg = _cfg(cfg)
-    text = git(["diff", "--stat", "--patch", f"HEAD...{cfg.target_branch}"], cfg.repo, timeout=60)
+    tip = git(["rev-parse", "--verify", "--quiet", f"refs/heads/{cfg.target_branch}"], cfg.repo,
+              check=False)
+    if not tip:
+        return {"diff": "", "truncated": False, "head": None}
+    text = git(["diff", "--stat", "--patch", f"HEAD...{tip}"], cfg.repo, timeout=60)
     truncated = len(text) > MAX_DIFF_CHARS
-    return {"diff": text[:MAX_DIFF_CHARS], "truncated": truncated}
+    return {"diff": text[:MAX_DIFF_CHARS], "truncated": truncated, "head": tip}
 
 
 def merge(expected_head: str, cfg: Optional[RunnerConfig] = None) -> Dict[str, Any]:

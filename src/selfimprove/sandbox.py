@@ -154,3 +154,24 @@ def check_available(cfg: SandboxConfig) -> Optional[str]:
                     "scripts/selfimprove_build_sandbox.ps1 once")
         return f"docker is not usable: {(proc.stderr or proc.stdout).strip()[:300]}"
     return None
+
+
+_status_cache: dict = {}
+STATUS_TTL = 60.0
+
+
+def status(cfg: Optional[SandboxConfig] = None, *, now: Optional[float] = None) -> dict:
+    """What the UI shows: backend, image, and whether items can run. Cached briefly,
+    since the Queue tab polls and a Docker check can take seconds."""
+    import time
+    cfg = cfg or SandboxConfig.from_env()
+    now = time.monotonic() if now is None else now
+    key = (cfg.backend, cfg.image, cfg.docker)
+    hit = _status_cache.get(key)
+    if hit and now - hit[0] < STATUS_TTL:
+        return hit[1]
+    problem = check_available(cfg)
+    out = {"backend": cfg.backend, "image": cfg.image if cfg.enabled else "",
+           "ready": problem is None, "problem": problem or ""}
+    _status_cache[key] = (now, out)
+    return out

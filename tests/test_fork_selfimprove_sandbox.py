@@ -288,3 +288,18 @@ def test_container_user(monkeypatch):
     assert SB.container_user() == SB.NOBODY
     monkeypatch.delattr(os, "getuid", raising=False)
     assert SB.container_user() == SB.NOBODY
+
+
+def test_status_is_cached_and_reports_problems(tmp_path, monkeypatch):
+    SB._status_cache.clear()
+    assert SB.status(SB.SandboxConfig(), now=0) == {"backend": "none", "image": "", "ready": True, "problem": ""}
+    calls = []
+    monkeypatch.setattr(SB, "check_available", lambda cfg: calls.append(1) or "image missing")
+    cfg = SB.SandboxConfig(backend="docker", image="i:1")
+    s = SB.status(cfg, now=100)
+    assert s == {"backend": "docker", "image": "i:1", "ready": False, "problem": "image missing"}
+    SB.status(cfg, now=130)
+    assert len(calls) == 1                      # cached
+    SB.status(cfg, now=100 + SB.STATUS_TTL + 1)
+    assert len(calls) == 2
+    SB._status_cache.clear()

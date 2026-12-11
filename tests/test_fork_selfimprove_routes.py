@@ -202,3 +202,15 @@ def test_research_options_route(env):
     assert client.get("/api/selfimprove/settings").json()["research"]["fetch_pages"] is True
     admin["ok"] = False
     assert client.put("/api/selfimprove/settings/research", json={"fetch_pages": False}).status_code == 403
+
+
+def test_queue_reports_sandbox(env, monkeypatch):
+    client, _, _ = env
+    from src.selfimprove import sandbox
+    sandbox._status_cache.clear()
+    monkeypatch.delenv("ODYSSEUS_SELFIMPROVE_SANDBOX", raising=False)
+    assert client.get("/api/selfimprove/queue").json()["sandbox"]["backend"] == "none"
+    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_SANDBOX", "podman")
+    box = client.get("/api/selfimprove/queue").json()["sandbox"]
+    assert box["backend"] == "invalid" and not box["ready"] and "must be one of" in box["problem"]
+    sandbox._status_cache.clear()

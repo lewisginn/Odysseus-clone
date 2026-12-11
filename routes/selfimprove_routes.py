@@ -395,8 +395,14 @@ def setup_selfimprove_routes() -> APIRouter:
     async def get_queue():
         from src.selfimprove.runner import runner_busy
         history = pstore.list("done,failed")[:30]
+        from src.selfimprove import sandbox
+        try:
+            box = await asyncio.to_thread(sandbox.status)
+        except ValueError as exc:            # a bad ODYSSEUS_SELFIMPROVE_SANDBOX value
+            box = {"backend": "invalid", "image": "", "ready": False, "problem": str(exc)}
         return {"paused": pstore.paused(), "items": pstore.queue(), "history": history,
-                "runner_busy": runner_busy() or bool(_queue_task and not _queue_task.done())}
+                "runner_busy": runner_busy() or bool(_queue_task and not _queue_task.done()),
+                "sandbox": box}
 
     @router.post("/queue/run")
     async def start_queue(req: Optional[QueueRunRequest] = None):

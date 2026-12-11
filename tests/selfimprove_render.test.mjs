@@ -203,3 +203,15 @@ test('jobRow shows what a job runs on and escapes model names', () => {
   assert.match(inherited, /the background model/);
   assert.match(jobRow('evals', { source: 'default', endpoint_url: '', model: '' }), /normal background chain/);
 });
+
+import { sandboxLine } from '../static/js/selfimprove/render.js';
+
+test('sandboxLine says where gates run', () => {
+  assert.equal(sandboxLine(null), '');
+  assert.match(sandboxLine({ backend: 'none', ready: true }), /si-warn.*not in a sandbox/);
+  assert.match(sandboxLine({ backend: 'docker', ready: true, image: 'img:<1>' }), /sandboxed in Docker.*img:&lt;1&gt;/);
+  const bad = sandboxLine({ backend: 'docker', ready: false, problem: 'image <x> is not built' });
+  assert.match(bad, /si-bad/);
+  assert.match(bad, /image &lt;x&gt; is not built/);
+  assert.match(sandboxLine({ backend: 'invalid', ready: false, problem: 'bad value' }), /Sandbox not ready: bad value/);
+});

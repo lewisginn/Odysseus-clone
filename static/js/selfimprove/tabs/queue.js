@@ -1,7 +1,7 @@
 // Fork: Queue tab: approved items in run order. Reorder, hold, pause the
 // whole queue, and see finished or failed runs.
 import { api } from '../api.js';
-import { integrationPanel, moveId, proposalCard, queueRow } from '../render.js';
+import { integrationPanel, moveId, proposalCard, queueRow, sandboxLine } from '../render.js';
 
 export const id = 'queue';
 export const label = 'Queue';
@@ -25,6 +25,7 @@ export async function render(el, ctx) {
       <button class="memory-toolbar-btn" data-act="q-run" ${data.runner_busy || data.paused || !items.length ? 'disabled' : ''} title="Run the next item now">Run next</button>
       <button class="memory-toolbar-btn ${data.paused ? 'active' : ''}" data-act="q-pause">${data.paused ? 'Resume' : 'Pause'}</button>
     </div>
+    ${sandboxLine(data.sandbox)}
     <div id="si-status" class="si-status"></div>
     <div style="display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;flex:1">
       ${integrationPanel(integ, diff)}

@@ -312,3 +312,16 @@ export function jobRow(job, cfg) {
       </div>
     </details>`;
 }
+
+// Queue tab: where the gates that run model-written code execute.
+export function sandboxLine(box) {
+  if (!box) return '';
+  if (box.backend === 'docker' && box.ready) {
+    return `<div class="si-sandbox si-muted">Gates run sandboxed in Docker (<code>${esc(box.image)}</code>): no network, read-only checkout.</div>`;
+  }
+  if (box.backend === 'docker' || box.backend === 'invalid') {
+    return `<div class="si-sandbox si-bad">Sandbox not ready: ${esc(box.problem)}. Items fail until it is fixed.</div>`;
+  }
+  return '<div class="si-sandbox si-warn">Gates run tests on this machine, not in a sandbox. Set '
+    + '<code>ODYSSEUS_SELFIMPROVE_SANDBOX=docker</code> after building the image (FORK_NOTES: Docker sandbox).</div>';
+}

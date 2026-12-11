@@ -1,14 +1,49 @@
 # Fork Notes
 
-This fork of [odysseus-dev/odysseus](https://github.com/odysseus-dev/odysseus) adds three things:
+This fork of [odysseus-dev/odysseus](https://github.com/odysseus-dev/odysseus) adds:
 
-- self-rewriting instructions, gated by evals
-- a background improvement mode
-- an approval queue that runs approved items unattended
+- **Self-rewriting instructions.** A versioned instruction layer on top of the preset prompt. Every version is evaluated before it can go live, and it can be rolled back or pinned.
+- **Background improvement mode.** Read-only web research that drafts proposals.
+- **Approval queue.** A Suggestions page with approve, reject and edit. A queue runner works through approved items unattended, one at a time, each on its own git branch behind gates.
 
-Nothing changes code, tools or capabilities without explicit approval.
+Nothing changes the app's code, tools or capabilities without your explicit approval. There is **no default model**: the app asks you to connect one.
 
-Based on upstream `main` @ `9d0d3720`, harness version 0.20.19.
+Based on upstream `main` @ `9d0d3720`, harness version 0.20.19. All fork work is on branch `claude/selfimprove`.
+
+## Quick start (Windows, native venv)
+
+1. Get the branch:
+
+   ```bash
+   git fetch origin
+   git switch claude/selfimprove
+   ```
+
+2. Copy `.env.example` to `.env`. For a local Ollama, uncomment and set:
+
+   ```
+   ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT=180
+   ODYSSEUS_OLLAMA_NUM_CTX=16384
+   ```
+
+3. Set Ollama's own context window to match, then restart Ollama:
+
+   ```bash
+   setx OLLAMA_CONTEXT_LENGTH 16384
+   ```
+
+4. Start the app:
+
+   ```bash
+   powershell -ExecutionPolicy Bypass -File .\launch-windows.ps1
+   ```
+
+5. Connect a model. With no model, chat shows a **Connect a model** card that links to `/setup` and to Settings → Add Models. For Ollama, use `http://localhost:11434/v1`. Pick whichever model you like.
+
+6. Open the sidebar, then **Self-Improve**:
+   - **Instructions:** write a first version, click Evaluate, then Promote.
+   - **Settings → Automation:** schedule research, the queue and refinement.
+   - Rate replies with the thumbs on each assistant message. That feedback is what the rewrite loop learns from.
 
 ## Remotes
 
@@ -17,71 +52,151 @@ Based on upstream `main` @ `9d0d3720`, harness version 0.20.19.
 | `origin` | `github.com/lewisginn/Odysseus-clone` | This fork (public, AGPL-3.0-or-later) |
 | `upstream` | `github.com/odysseus-dev/odysseus` | Pull fixes: `git fetch upstream && git merge upstream/main` |
 
-The fork tracks upstream `main`. `dev` runs about 320 commits ahead and churns more.
+The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored and must stay that way. Keep `LICENSE` and `ACKNOWLEDGMENTS.md` intact. If the fork is ever shared or run as a service for other people, its source must be offered under AGPL-3.0-or-later.
 
-The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored, and they stay that way. Keep `LICENSE` and `ACKNOWLEDGMENTS.md` intact.
+## What was built
 
-## Architecture (verified against `main`)
-
-| Area | Where | Notes |
+| Milestone | What | Where |
 |---|---|---|
-| Entry | `app.py` | FastAPI. Each feature is a `setup_*_routes(...)` call plus `app.include_router` (around lines 680–930). |
-| Core | `core/` | Auth, middleware (CSP, `require_admin`, internal tool loopback), SQLAlchemy models in `core/database.py`. |
-| Logic | `src/` | `llm_core.py` (provider calls), `agent_loop.py` (about 38k lines, the agent), `chat_handler.py` and `chat_processor.py` (context assembly), `task_scheduler.py`, `deep_research.py`. |
-| Routes | `routes/` | One module per feature. Some features are packages (`routes/task/`, `routes/research/`). |
-| Services | `services/` | `skills/` (agent runner, LLM-judge evaluation, audit workflow), `research/`, `search/`, `hwfit/` (Cookbook). |
-| Frontend | `static/` | Plain ES modules with no framework and no bundler. `static/index.html` plus `static/js/*.js`. Newer features are written in `frontend/src/features/**` and deployed into `static/js/` through `frontend/modules.json` and `scripts/build_frontend.py`. |
-| Theming | `static/css/00-tokens.css`, `static/js/theme.js`, `src/theme_palette.py` | CSS custom properties (`--bg --fg --panel --border --red`, `--hl-*`, semantic colors). Theme presets live in `THEMES` in `theme.js`. Custom themes are stored in localStorage (max 8). |
-| Skills | `resources/skills/<category>/<name>/SKILL.md` | Categories: agent, communication, dev, general, media, research. Retrieval in `src/skill_index.py`. |
-| Data | `data/` (`ODYSSEUS_DATA_DIR`) | `app.db` (SQLite), `presets.json`, `settings.json`, `memory.json`, `chroma/`. Every path is a constant in `src/constants.py`. Never hardcode one. |
-| MCP | `mcp_servers/`, `src/mcp_manager.py`, `src/builtin_mcp.py` | Built-in servers: email, image_gen, memory, rag. External MCP tools (`mcp__*`) are admin-only. |
-| Scheduler | `src/task_scheduler.py`, `core/database.py:ScheduledTask` | Task types are `llm`, `research` and `action`. Actions come from `BUILTIN_ACTIONS` in `src/builtin_actions.py`. |
-| Idle detection | `src/interactive_gate.py` | `has_foreground_activity()`, `wait_for_interactive_quiet()`. Background tasks already yield to the user. |
-| Research | `src/deep_research.py` (`DeepResearcher`), `services/research/` | Uses SearXNG (`SEARXNG_INSTANCE`). |
-| Security | `THREAT_MODEL.md`, `src/prompt_security.py`, `src/tool_capabilities.py` | Untrusted content goes through `untrusted_context_message`. The post-external-context tool approval gate is on by default. |
-| Tests | `tests/` (about 1,350 files) | Pytest. `conftest.py` auto-tags each test with `area_*` and `sub_*` markers. CSS manifest and computed-style snapshot tests guard stylesheet order. |
-| Evals | `scripts/eval_*.py` | Existing model and tool-use eval scripts, which are candidates to reuse. |
+| 1. Runtime | Configurable LLM timeouts and a floor for local endpoints. Ollama `num_ctx` cap. | `src/constants.py`, `src/llm_core.py`, `src/model_context.py` |
+| — | First-run **Connect a model** card (no default model) | `static/js/selfimprove/firstRun.js` |
+| 2. Versioning and evals | Versioned instruction layer (diff, rationale, source, eval report). Eval harness with check types plus an LLM judge. Rollback, pin, disable. | `src/selfimprove/instructions.py`, `evals.py`, `resources/selfimprove/evals/default.json` |
+| 3. Self-rewrite | Thumbs and notes on replies, then a rewrite cycle. The draft is screened, evaluated against the live version, and promoted only if it passes (never when pinned). | `feedback.py`, `rewrite.py`, `static/js/selfimprove/feedback.js` |
+| 4. Proposals and queue | Proposal store. Approval freezes a hash of title, plan, files and kind. Reorder, hold, pause. | `proposals.py`, Proposals and Queue tabs |
+| 5. Research | Read-only research: plans queries, searches through the configured provider (SearXNG), and drafts up to 3 proposals. | `research.py` |
+| 6. Queue runner | Git worktree per item. The model writes only the approved files. Gates: policy, syntax, tests, evals. Fast-forward merge into an integration branch. | `runner.py`, `policy.py` |
+| 7. Background model | The model and host for all background work can be set in Settings or with `ODYSSEUS_BG_*`, separately from the chat model | `bgmodel.py`, Settings tab |
+| — | Approved skills ship from `resources/fork_skills/` | `src/selfimprove/skills.py` |
+| — | One-click scheduling of research, the queue and refinement | Settings → Automation |
 
-## Extension points this fork uses
+### Scheduled actions
 
-All new code lives in fork-owned modules: `src/selfimprove/`, `routes/selfimprove_routes.py`, `static/js/selfimprove/`, `static/css/selfimprove.css`. Upstream files are touched only at these hooks:
+All three are admin-only and show up in Tasks.
 
-1. **Instruction versioning.** Hook `ChatHandler.validate_and_extract_preset` (`src/chat_handler.py:83`). It is the single place the preset system prompt is resolved, and it feeds both chat and agent mode (agent mode merges it into `_build_system_prompt`). A versioned store returns the live version's text for the preset. Presets stay in `data/presets.json`, untouched.
-2. **New tables.** Add models in a fork-owned module and register them with the same `Base`. Follow upstream's `_migrate_*` pattern for any column added to upstream tables. Prefer adding none.
-3. **Routes.** One `app.include_router(setup_selfimprove_routes(...))` line in `app.py`.
-4. **Background mode and queue runner.** Register `selfimprove_research` and `selfimprove_queue_tick` in `BUILTIN_ACTIONS` and `BUILTIN_ACTION_INFO`, so they run as ordinary scheduled tasks. They are visible, pausable and logged, and they respect the interactive gate.
-5. **Eval harness.** Reuse the LLM-judge helpers in `services/skills/evaluation.py` for rubric grading. Fixed prompt sets live in `resources/selfimprove/evals/`.
-6. **UI.** Add a rail button (`#rail-...` in `static/index.html`) and a modal registered in `static/js/modalManager.js` (the `'tasks-modal'` entry is the template). Add the new stylesheet to both `static/index.html` and the `PRECACHE` list in `static/sw.js`, or the manifest test fails. Use existing tokens only.
-7. **Proposals as skills or MCP.** Prefer new `resources/skills/...` entries or `mcp_servers/` additions over core edits.
-
-## Local model runtime findings (milestone 1)
-
-- **Hardcoded timeouts.** `LLMConfig.DEFAULT_TIMEOUT = 30` and `STREAM_TIMEOUT = 300` (`src/llm_core.py:182`). Only `LLM_CONNECT_TIMEOUT` and `ODYSSEUS_FIRST_TOKEN_TIMEOUT` read environment variables. A cold 14B load in Ollama can exceed the 30 s non-streaming budget. More literals: `deep_research.py` 180 s (×3), `task_scheduler.py` 120 s and 90 s. **Fix:** add `ODYSSEUS_LLM_TIMEOUT` and `ODYSSEUS_LLM_STREAM_TIMEOUT` and route those literals through constants.
-- **Context length.**
-  - Ollama's `/v1` endpoint never receives `num_ctx`, so the server-side `OLLAMA_CONTEXT_LENGTH` decides the window.
-  - The native `/api` endpoint gets the model's full discovered window (`_build_ollama_payload`, `src/llm_core.py:834`). That can be 128k, which spills a 14B model out of 16 GB of VRAM.
-  - **Fix:** set `OLLAMA_CONTEXT_LENGTH=16384` on the Windows Ollama service, and add an `ODYSSEUS_OLLAMA_NUM_CTX` cap in Odysseus.
-- **Tool calling.** A manually added Ollama `/v1` endpoint defaults to text-based (fenced-block) tool calls (`website/setup.md`, #1567). Native tool calling needs a per-endpoint flag that has no UI (#5192).
-- **Docker.** Host Ollama is reachable at `http://host.docker.internal:11434/v1`, with `OLLAMA_HOST=0.0.0.0:11434`.
-- **Windows.** Upstream says Windows "is not actively tested" (`CONTRIBUTING.md`). `launch-windows.ps1` sets up the venv and binds to `127.0.0.1`. The shell tool needs Git for Windows' `bash.exe`. Run `git config core.longpaths true`.
-
-### Done on `claude/m1-runtime`
-
-| Variable | Default | Your setting |
+| Action | Does | Suggested schedule |
 |---|---|---|
-| `ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT` | 0 (off) | `180`: floor on every local call's read timeout, which covers the scattered hardcoded literals |
-| `ODYSSEUS_LLM_TIMEOUT` / `ODYSSEUS_LLM_STREAM_TIMEOUT` | 30 / 300 | Leave as is |
-| `ODYSSEUS_OLLAMA_NUM_CTX` | 0 (off) | `16384`. Must match `OLLAMA_CONTEXT_LENGTH`. Caps native `num_ctx` and the prompt budget. |
+| `selfimprove_research` | Read-only research that drafts proposals as pending | daily 03:00 |
+| `selfimprove_queue` | Runs approved items one at a time and waits until you're idle | hourly |
+| `selfimprove_rewrite` | Refines instructions from new feedback (needs at least 3 items) | daily 04:00 |
 
-Put these in `.env`; it loads before the constants are read. Bad values fail at startup. Tests: `tests/test_fork_runtime_config.py`.
+## How an approved item runs
 
-## Safety constraints for the queue runner
+1. **Re-verify.** The approval hash must still match. Editing a proposal un-approves it.
+2. **Isolate.** The item gets a worktree at `<data>/selfimprove/wt/<id>` on branch `selfimprove/<id>`, cut from `selfimprove/integration`. The integration branch is created from HEAD, and it fast-forwards to HEAD whenever it holds no unmerged queue work. The checkout you run is never written.
+3. **Implement.** The model is called once per approved file and returns that file's full contents. It has no tools: it can't run commands, install packages or browse.
+4. **Gate**, in order, stopping at the first failure:
+   - **policy.** Only the approved files change, and no protected path. No package installs unless the plan contains the same command. Code contacts only hosts the plan names. Python imports must be stdlib, local, or already installed. Network modules, `subprocess`, shell calls, `__import__`, absolute or home-directory paths each need the plan to say so.
+   - **syntax.** `py_compile`, `node --check`, JSON, and SKILL.md frontmatter (the name must match its folder).
+   - **tests.** The relevant slice per kind, plus any `tests/test_fork_*` the item adds, plus `ODYSSEUS_SELFIMPROVE_TESTS`. They run in a subprocess with secrets stripped from the environment, proxies pointed at a dead port, `PIP_NO_INDEX`, a private data dir, a time limit, and on POSIX CPU and memory rlimits.
+   - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress. Other kinds skip this gate and say so.
+5. **Commit** the approved files on the item branch, pass or fail, so you can inspect what was produced.
+6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Merging `selfimprove/integration` into the branch you run is **your** step:
 
-- Each item runs in its own `git worktree` on branch `selfimprove/<item-id>`, never on the running checkout.
-- Gate: the relevant `pytest -m area_*` slices for the touched files, a `py_compile` sweep, `node --check` on changed JS, and the eval harness. The full suite is too slow to run per item.
-- On failure: leave the branch, log the failure, mark the item failed, continue the queue.
-- Tool allowlist, and wall-clock and CPU limits per item. No `pip`/`npm` installs, no new outbound hosts, and no edits outside the plan's declared file list. Enforce that last rule by diffing the worktree against the plan before merging.
-- Activity log: an append-only table plus a UI view.
+   ```bash
+   git merge selfimprove/integration
+   ```
+
+7. **Clean up.** The worktree is always removed. The item is marked `done` or `failed` with a per-gate report. Every step is in the Activity tab. The queue moves on. A restart mid-item marks that item failed at startup.
+
+### What each kind may touch
+
+| Kind | Paths |
+|---|---|
+| `skill` | `resources/fork_skills/`, `tests/test_fork_*` |
+| `mcp` | `mcp_servers/fork_*`, `tests/test_fork_*` |
+| `config` | `resources/selfimprove/`, `static/css/selfimprove*`, `static/js/selfimprove/themes/`, `tests/test_fork_*` |
+| `core` | Anything not protected |
+
+**Protected for every kind:**
+- the self-improvement machinery (`src/selfimprove/`, its routes)
+- auth and middleware, prompt and tool security, the task action policy
+- CI, `.git`, `LICENSE`, `ACKNOWLEDGMENTS.md`
+- dependency manifests, Docker files, `.env`
+- the fork's own gate tests (`tests/test_fork_selfimprove_*`), any `conftest.py`, and pytest config
+
+### Known limits (read these)
+
+- **The sandbox is not a security boundary.** The tests gate runs code the model wrote, as your user. The policy gate, env scrubbing, and time and memory limits make an accident unlikely and an obvious attack visible. They can't stop deliberately obfuscated code. Two things keep this acceptable: you approve every plan, and the integration branch is merged only by you. Stronger isolation means running the gates in a container or WSL VM. That's a planned upgrade (see `docs/fork/ROADMAP.md`).
+- **Windows** gets the wall-clock limit only. `resource` rlimits are POSIX-only.
+- **Evals** check behaviour changes visible in the prompt. They don't exercise new MCP servers or core code paths. For those kinds, the existing tests are the gate.
+- **New MCP servers** land as files. Registering one in Settings → MCP stays manual, deliberately.
+- **Quality depends on your model.** A 14B model writes small skills well. Larger `core` changes will often fail a gate, which is the intended outcome.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT` | 0 (off) | Floor on read timeouts for local endpoints. Use `180` for cold 14B loads. |
+| `ODYSSEUS_LLM_TIMEOUT` / `ODYSSEUS_LLM_STREAM_TIMEOUT` | 30 / 300 | Default read timeouts |
+| `ODYSSEUS_OLLAMA_NUM_CTX` | 0 (off) | Context cap for local Ollama. Match `OLLAMA_CONTEXT_LENGTH`. |
+| `ODYSSEUS_BG_ENDPOINT` + `ODYSSEUS_BG_MODEL` | unset | Background model and host. Settings → Background model overrides both. |
+| `ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE` | 1 | `0` leaves passing feedback rewrites as candidates |
+| `ODYSSEUS_SELFIMPROVE_TARGET_BRANCH` | `selfimprove/integration` | Where passing items merge. It must not be checked out. |
+| `ODYSSEUS_SELFIMPROVE_WORKTREE_DIR` | `<data>/selfimprove/wt` | Per-item worktrees. Keep it short on Windows. |
+| `ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT` / `_TEST_TIMEOUT` | 1800 / 900 | Seconds per item, and per test gate |
+| `ODYSSEUS_SELFIMPROVE_MEMORY_MB` | 4096 | Address-space limit for gate subprocesses (POSIX) |
+| `ODYSSEUS_SELFIMPROVE_TESTS` | unset | Extra test files the test gate always runs |
+
+All of these are documented in `website/configuration-reference.md`, which is generated by `scripts/generate_env_reference.py`.
+
+## Upstream files touched (hook points only)
+
+| File | Change |
+|---|---|
+| `app.py` | Include the self-improve router; install fork skills after the built-in ones |
+| `routes/chat_helpers.py` | `extract_preset` prepends the live instruction layer. It fails open. |
+| `src/builtin_actions.py` | Register the three actions |
+| `src/task_action_policy.py` | The actions are admin-only |
+| `src/tools/system.py` | Agent `app_api` can't call `/api/selfimprove` |
+| `src/constants.py`, `src/llm_core.py`, `src/model_context.py` | Runtime knobs (milestone 1) |
+| `static/index.html` | Rail and sidebar buttons; three module scripts |
+| `.env.example`, `scripts/generate_env_reference.py`, `website/configuration-reference.md` | Documentation |
+
+Everything else is in fork-owned files:
+- `src/selfimprove/`
+- `routes/selfimprove_routes.py`
+- `static/js/selfimprove/`
+- `resources/selfimprove/`, `resources/fork_skills/`
+- `tests/test_fork_*`, `tests/selfimprove_render.test.mjs`
+
+When merging upstream, conflicts can only happen in the table above.
+
+## Security model
+
+- Every `/api/selfimprove` route needs a human admin. The exception is feedback, which needs any signed-in human, on their own messages only. Agent tool loopback is refused outright, so the assistant can't approve its own proposals or promote its own instructions.
+- Feedback and web results reach the model only as untrusted context (`untrusted_context_message`).
+- Drafted instructions and proposals that try to talk their way past review are screened out ("ignore previous instructions", "without approval", "bypass eval", "modify own code").
+- Research proposals may link only URLs that search actually returned.
+- Keep `AUTH_ENABLED=true` and `LOCALHOST_BYPASS=false` unless the app stays local-only.
+
+## Tests
+
+```bash
+python -m pytest tests/test_fork_*.py tests/test_env_reference.py -n 4
+```
+
+```bash
+node --test tests/selfimprove_render.test.mjs
+```
+
+The fork tests cover:
+- runtime config
+- the instruction store, evals and rewrite
+- proposals, research, policy and skills
+- the queue runner, against a throwaway git repo
+- the HTTP routes and guards
+- browser tests in Playwright for the connect card, thumbs, every panel tab, and forms not navigating
+
+The full upstream suite shows the same failure set on this branch as on clean `main`. All 71 failures are environmental: browser ESM, tmux, and others.
+
+The whole pipeline (proposal → approve → queue run → policy, syntax, tests, evals → merge) was also exercised against the live app with a stub model server. That run is how the `resources/fork_skills/` split was found: upstream pins its bundled skill list.
+
+## Local model runtime notes (milestone 1)
+
+- Ollama `/v1` ignores `num_ctx`, so `OLLAMA_CONTEXT_LENGTH` on the Ollama side decides the window. The native `/api` path sends the discovered window, capped by `ODYSSEUS_OLLAMA_NUM_CTX`.
+- A manually added Ollama `/v1` endpoint defaults to text-based tool calls (upstream #1567). Native tool calling needs a per-endpoint flag that has no UI (#5192).
+- Docker: host Ollama is reachable at `http://host.docker.internal:11434/v1`, with `OLLAMA_HOST=0.0.0.0:11434`.
+- Windows: upstream says it's "not actively tested". Run `git config core.longpaths true`. The shell tool needs Git for Windows' `bash.exe`.
 
 ## Defaults chosen
 
@@ -90,5 +205,7 @@ Put these in `.env`; it loads before the constants are read. Bad values fail at 
 | Install | Native Python venv on Windows |
 | Upstream branch | `main` |
 | Memory | Separate from the local memory agent project |
-| Background worker | Model and host configured separately from chat (`ODYSSEUS_BG_MODEL`, `ODYSSEUS_BG_ENDPOINT`). Hooks only, for the second machine. |
-| Default model | To be decided: a 14B instruct model with native tool calling at Q4_K_M, chosen from `ollama list`. |
+| Default model | None. The user connects one; the app points them to `/setup` and Settings → Add Models. |
+| Background worker | Same chain as background tasks, until set in Self-Improve → Settings |
+| Where items merge | `selfimprove/integration`; you merge it yourself |
+| Auto-promote passing feedback rewrites | On; pinning a track or setting `ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE=0` turns it off |

@@ -1,0 +1,93 @@
+# Fork Roadmap
+
+What's left after milestones 1–7, in the order I'd do it. Each item has the reason, the approach, and how we'll know it's done.
+
+## 0. First run on the 4080 (needs Lewis's machine)
+
+Nothing below matters until the pipeline has run against a real model. Checklist:
+
+1. Pull `claude/selfimprove`, set `.env` and `OLLAMA_CONTEXT_LENGTH` (see the `FORK_NOTES.md` quick start), and launch.
+2. **Connect a model.** Confirm the Connect a model card appears with no model and disappears once one is added.
+3. **Cold load.** Stop Ollama, start it, and send a chat message. The first reply should arrive and not time out at 30 s. If it does time out, raise `ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT`.
+4. **Instructions → New version.** Write a short layer and click Evaluate. Record:
+   - wall time for the 6 cases (expect 1–4 min on a 14B model)
+   - whether the judge returns parseable JSON every time. If it doesn't, the "judge returned no score" errors will show in the report.
+5. **Proposals.** Run Research now with a focus such as "FPGA tooling". This needs SearXNG. Without it, research reports "search returned no results", which is correct but useless. Either:
+   - run SearXNG (Odysseus ships a config), or
+   - switch the search provider in Settings.
+6. **Queue.** Approve one small skill proposal and click Run next. Read the gate report. A first failure is likely to be one of:
+   - the model wrapping the file in prose instead of returning only the file (`strip_fences` handles fences, not chatter), or
+   - frontmatter whose name doesn't match its folder.
+
+**Done when:** one research-drafted skill has gone pending → approved → merged on the 4080, and `git merge selfimprove/integration` brings it into the running branch.
+
+## 1. Harden the implementer for 14B models
+
+**Why.** Local models add chatter ("Here is the file:") around file contents. Every chatty reply fails the syntax gate, so the queue fails for format reasons rather than substance.
+
+**Approach.**
+- Strip a leading "Here is …:" line and trailing commentary after the last fence.
+- On a syntax-gate failure, retry once with the error message included, capped at one retry so a bad item can't burn a night.
+- Log the reply length and the stripped prefix so we can see what the model does.
+
+**Test.** Table-driven `strip_fences` cases taken from real 14B outputs gathered in step 0.
+
+## 2. Real isolation for the gates
+
+**Why.** See "Known limits" in `FORK_NOTES.md`. The tests gate runs model-written code as your user. The policy gate catches the obvious; it can't catch the obfuscated.
+
+**Approach.** An optional runner backend, picked by `ODYSSEUS_SELFIMPROVE_SANDBOX=docker|wsl|none`:
+- `docker`: run the syntax and tests gates in `python:3.13-slim` with the worktree mounted read-only (plus a tmpfs for caches) and `--network none`. Cap it with `--memory` and `--pids-limit`, and run it as a non-root user. Requirements are pre-installed into a cached image layer built from the pinned `requirements.txt`. It's built once, never by an item.
+- `wsl`: the same commands via `wsl.exe -e`, for machines without Docker Desktop.
+- `none`: today's behaviour, and the default until Docker is confirmed on the 4080 box.
+
+**Done when:** a deliberately malicious test (one that writes to `~` or opens a socket) fails inside the sandbox and leaves no trace on the host.
+
+## 3. Behavioural evals for MCP and core items
+
+**Why.** Today, only skills get an eval gate. MCP servers and core changes are gated by existing tests, which may not exercise the new code at all.
+
+**Approach.**
+- **MCP:** start the server from the worktree over stdio, inside the sandbox from step 2. Check that it lists tools, that each tool's schema is valid JSON Schema, and that one call per tool returns within a time limit without raising. That's a protocol smoke test, not correctness, but it catches servers that don't start.
+- **Core:** boot the worktree app on a free port (sandboxed, with its own data dir) and run a smoke script: `/health`, log in, one chat turn against the background model, `/api/selfimprove/queue`. Fail on any 5xx.
+- A proposal can declare **acceptance checks** in its plan (a fenced `checks` block with eval-case JSON). The runner appends those to the eval cases for that item. You approve them along with the plan.
+
+## 4. Deep research instead of search snippets
+
+**Why.** Research reads only titles and snippets. That's cheap and safe, but shallow.
+
+**Approach.**
+- Fetch up to 3 top pages per query with upstream's `fetch_webpage_content` (GET only, with its size caps).
+- Pass the text as untrusted context.
+- Keep the URL allowlist rule: proposals may cite only fetched or searched URLs.
+- Make page fetching a setting, off by default, because it adds outbound GETs.
+- Later, optionally hand a focus to upstream's `DeepResearcher` for one deep dive per week.
+
+## 5. Merge-to-running-branch button
+
+**Why.** You merge `selfimprove/integration` by hand today. That's on purpose, but a reviewed one-click merge would help.
+
+**Approach.** The Queue tab gets a "Ready to merge" section: the commits on the integration branch not yet in HEAD, each with its diff. "Merge into <current branch>" runs `git merge --ff-only` in the running checkout, then tells you to restart. Refuse it if the working tree is dirty. Log it to Activity.
+
+## 6. Second machine (8–12 GB card, 7–8B model)
+
+The hooks already exist (Settings → Background model, `ODYSSEUS_BG_*`). Remaining:
+- A health indicator in Settings: last successful background call, and its latency.
+- Prefer the second machine for research and evals. Keep queue implementation on the 4080's larger model, through a per-job model override (`research`, `evals`, `implement`). Use a small table in Settings instead of one model for everything.
+- Document `OLLAMA_HOST=0.0.0.0`, the Windows firewall rule for 11434, and the LAN-only binding.
+
+## 7. Theming to match Lewis's example GUIs
+
+**Why.** Lewis will supply reference GUIs. Upstream's theme system already centralises colours in `static/css/00-tokens.css` and presets in `static/js/theme.js`.
+
+**Approach.**
+- Add fork tokens for radii, spacing and font stacks next to the colour tokens (`--radius-sm/md/lg`, `--space-1..6`, `--font-ui/--font-mono`). Replace the hard-coded `6px` and `4px` in the Self-Improve UI with them.
+- Ship each reference GUI as a theme preset in `static/js/selfimprove/themes/`, a path a `config` proposal may touch. That lets the app itself propose theme tweaks through the queue.
+- Leave upstream's CSS manifest and snapshot tests alone: new tokens go in a fork stylesheet loaded after `00-tokens.css`.
+
+## 8. Later and optional
+
+- **Tauri wrapper** pointed at `http://127.0.0.1:<port>` for a desktop window and tray. Not needed while the browser works.
+- **Native tool calling flag** for manually added Ollama endpoints (upstream #5192). Better contributed upstream than forked.
+- **Proposal de-duplication by embedding** instead of title similarity, once there are hundreds of proposals.
+- **Eval case editor** in the Instructions tab. Today, user cases go in `<data>/selfimprove/evals/*.json`.

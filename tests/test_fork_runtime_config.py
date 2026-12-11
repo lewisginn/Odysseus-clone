@@ -115,3 +115,22 @@ def test_cap_flows_into_native_payload(monkeypatch):
     payload = llm_core._build_ollama_payload(
         "qwen3:14b", [{"role": "user", "content": "hi"}], 0.7, 512, num_ctx=ctx)
     assert payload["options"]["num_ctx"] == 16384
+
+
+# --- first-token watchdog --------------------------------------------------
+
+def test_first_token_watchdog_honours_local_floor(monkeypatch):
+    monkeypatch.delenv("ODYSSEUS_FIRST_TOKEN_TIMEOUT", raising=False)
+    monkeypatch.setattr(llm_core, "LOCAL_LLM_MIN_TIMEOUT", 0)
+    assert llm_core._first_token_timeout("http://localhost:11434/v1", 300) == 60.0
+    monkeypatch.setattr(llm_core, "LOCAL_LLM_MIN_TIMEOUT", 180)
+    assert llm_core._first_token_timeout("http://localhost:11434/v1", 300) == 180.0
+    # A short caller stream timeout is raised by the floor as well, as the read timeout is.
+    assert llm_core._first_token_timeout("http://localhost:11434/v1", 120) == 180.0
+
+
+
+def test_first_token_watchdog_floor_skips_hosted(monkeypatch):
+    monkeypatch.delenv("ODYSSEUS_FIRST_TOKEN_TIMEOUT", raising=False)
+    monkeypatch.setattr(llm_core, "LOCAL_LLM_MIN_TIMEOUT", 180)
+    assert llm_core._first_token_timeout("https://api.openai.com/v1", 300) == 0.0

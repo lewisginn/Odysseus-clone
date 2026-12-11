@@ -243,7 +243,12 @@ def _first_token_timeout(url: str, stream_timeout: int) -> float:
             value = 0.0
         return max(0.0, min(value, float(stream_timeout)))
     if _is_managed_stream_endpoint(url):
-        return min(60.0, float(stream_timeout))
+        budget = 60.0
+        # Fork: a cold local model can take longer than 60 s to emit its first
+        # token; honour ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT here too.
+        if LOCAL_LLM_MIN_TIMEOUT > 0 and is_local_endpoint(url):
+            budget = max(budget, float(LOCAL_LLM_MIN_TIMEOUT))
+        return min(budget, _effective_read_timeout(stream_timeout, url))
     return 0.0
 
 

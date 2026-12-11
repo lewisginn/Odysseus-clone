@@ -158,3 +158,27 @@ def test_startup_recovers_interrupted_items(monkeypatch):
     finally:
         from core.database import SessionLocal
         activity.set_session_factory(SessionLocal)
+
+
+def test_bg_model_settings_routes(env, monkeypatch):
+    client, admin, _ = env
+    monkeypatch.delenv("ODYSSEUS_BG_ENDPOINT", raising=False)
+    monkeypatch.delenv("ODYSSEUS_BG_MODEL", raising=False)
+    assert client.get("/api/selfimprove/settings").json()["bg_model"]["source"] == "default"
+    r = client.put("/api/selfimprove/settings/bg-model", json={"endpoint_url": "http://pc2:11434/v1", "model": ""})
+    assert r.status_code == 400
+    r = client.put("/api/selfimprove/settings/bg-model",
+                   json={"endpoint_url": "http://pc2:11434/v1", "model": "qwen2.5:7b"})
+    assert r.json()["bg_model"] == {"endpoint_url": "http://pc2:11434/v1", "model": "qwen2.5:7b",
+                                    "source": "settings"}
+    from src.selfimprove import bgmodel
+
+    async def fake_test(url=None, model=None, **kw):
+        return {"ok": True, "reply": "OK", "seconds": 0.1, "endpoint_url": url, "model": model}
+
+    monkeypatch.setattr(bgmodel, "test_connection", fake_test)
+    r = client.post("/api/selfimprove/settings/bg-model/test",
+                    json={"endpoint_url": "http://pc2:11434/v1", "model": "x"})
+    assert r.json()["ok"] and r.json()["model"] == "x"
+    admin["ok"] = False
+    assert client.put("/api/selfimprove/settings/bg-model", json={}).status_code == 403

@@ -178,16 +178,9 @@ async def run_eval(candidate_text: str, baseline_text: str, cases: List[EvalCase
 # -- default model-backed generate / judge ----------------------------------
 
 def _bg_overrides() -> Dict[str, str]:
-    """Background-worker model/host (milestone 7 hook). Unset = the shared
-    background-task model chain."""
-    out = {}
-    url = (os.getenv("ODYSSEUS_BG_ENDPOINT") or "").strip()
-    model = (os.getenv("ODYSSEUS_BG_MODEL") or "").strip()
-    if url:
-        out["override_url"] = url
-    if model:
-        out["override_model"] = model
-    return out
+    """Background-worker model/host: Self-Improve settings, else ODYSSEUS_BG_* (bgmodel.py)."""
+    from src.selfimprove.bgmodel import overrides
+    return overrides()
 
 
 def model_generate(owner: Optional[str] = None) -> Generate:

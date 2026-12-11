@@ -9,17 +9,20 @@ import * as instructionsTab from './tabs/instructions.js';
 import * as proposalsTab from './tabs/proposals.js';
 import * as queueTab from './tabs/queue.js';
 import * as activityTab from './tabs/activity.js';
+import * as settingsTab from './tabs/settings.js';
 
 const MODAL_ID = 'selfimprove-modal';
-const TABS = [proposalsTab, queueTab, instructionsTab, activityTab];
+const TABS = [proposalsTab, queueTab, instructionsTab, activityTab, settingsTab];
 let current = TABS[0];
 let pollTimer = null;
+let lastStatus = null;   // survives the re-render that follows an action
 let escHandler = null;
 
 function body() { return document.querySelector(`#${MODAL_ID} .modal-body`); }
 
 const ctx = {
   setStatus(msg, isError = false) {
+    lastStatus = msg ? { msg, isError } : null;
     const el = document.getElementById('si-status');
     if (!el) return;
     el.textContent = msg || '';
@@ -32,7 +35,7 @@ const ctx = {
 };
 
 export function registerTab(tab) {
-  if (!TABS.some(t => t.id === tab.id)) TABS.splice(TABS.length - 1, 0, tab); // before Activity
+  if (!TABS.some(t => t.id === tab.id)) TABS.splice(TABS.length - 2, 0, tab); // before Activity and Settings
 }
 
 async function render() {
@@ -41,6 +44,7 @@ async function render() {
   clearTimeout(pollTimer);
   try {
     await current.render(el, ctx);
+    if (lastStatus) ctx.setStatus(lastStatus.msg, lastStatus.isError);
   } catch (e) {
     el.innerHTML = `<div style="color:var(--red)">${esc(e.message)}</div>`;
   }
@@ -55,6 +59,7 @@ function switchTab(tabId) {
   const tab = TABS.find(t => t.id === tabId);
   if (!tab) return;
   current = tab;
+  lastStatus = null;
   renderTabs(document.getElementById(MODAL_ID));
   render();
 }
@@ -96,6 +101,7 @@ export function open(tabId) {
     if (tabBtn) { switchTab(tabBtn.dataset.tab); return; }
     const btn = e.target.closest('button[data-act]');
     if (!btn) return;
+    lastStatus = null;
     try {
       const rerender = await current.onAction(btn.dataset.act, btn.dataset.id, body(), ctx);
       if (rerender) await render();

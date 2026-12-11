@@ -96,6 +96,11 @@ class QueueRunRequest(BaseModel):
     max_items: Optional[int] = Field(default=None, ge=1, le=50)
 
 
+class BgModelRequest(BaseModel):
+    endpoint_url: str = Field("", max_length=500)
+    model: str = Field("", max_length=200)
+
+
 class ReorderRequest(BaseModel):
     ids: list = Field(default_factory=list, max_length=500)
 
@@ -170,6 +175,30 @@ def setup_selfimprove_routes() -> APIRouter:
 
         _rewrite_task = asyncio.create_task(_run())
         return {"status": "started"}
+
+    # -- background-worker model (milestone 7) ------------------------------
+    @router.get("/settings")
+    async def get_settings():
+        from src.selfimprove import bgmodel
+        return {"bg_model": bgmodel.get_config()}
+
+    @router.put("/settings/bg-model")
+    async def put_bg_model(req: BgModelRequest):
+        from src.selfimprove import bgmodel
+        try:
+            return {"bg_model": bgmodel.set_config(req.endpoint_url, req.model)}
+        except bgmodel.BgModelError as exc:
+            raise HTTPException(400, str(exc))
+
+    @router.post("/settings/bg-model/test")
+    async def test_bg_model(req: Optional[BgModelRequest] = None):
+        from src.selfimprove import bgmodel
+        try:
+            if req and (req.endpoint_url or req.model):
+                return await bgmodel.test_connection(req.endpoint_url, req.model)
+            return await bgmodel.test_connection()
+        except bgmodel.BgModelError as exc:
+            raise HTTPException(400, str(exc))
 
     @router.get("/activity")
     async def get_activity(limit: int = 100, kind: Optional[str] = None,

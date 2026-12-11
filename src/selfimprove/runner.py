@@ -429,6 +429,9 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             violations = check_change(approved_files=proposal["files"], changed=changed,
                                       contents=written, plan=proposal["plan"], root=wt)
             gates.append(gate("policy", not violations, violations or "ok"))
+            activity.log("queue.gate.policy", "policy: " + ("passed" if not violations else
+                         f"FAILED ({len(violations)} violation(s))"), ref_id=pid,
+                         detail={"violations": violations} if violations else None)
             if violations:
                 return written
             if not changed:

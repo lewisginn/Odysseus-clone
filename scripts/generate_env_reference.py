@@ -457,12 +457,14 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
     "ODYSSEUS_BG_ENDPOINT": (
         "Model routing and providers", USER,
         "Endpoint URL for the fork's background self-improvement worker (evals, "
-        "research). Unset uses the shared background-task model chain.",
+        "rewrites, research, the queue), e.g. a second machine's Ollama. Needs "
+        "ODYSSEUS_BG_MODEL too. Self-Improve > Settings overrides it. Unset uses the "
+        "shared background-task model chain, which is also the fallback if it is down.",
     ),
     "ODYSSEUS_BG_MODEL": (
         "Model routing and providers", USER,
-        "Model id for the fork's background self-improvement worker. Unset uses "
-        "the shared background-task model chain.",
+        "Model id for the fork's background self-improvement worker. Needs "
+        "ODYSSEUS_BG_ENDPOINT too; Self-Improve > Settings overrides both.",
     ),
     "ODYSSEUS_SELFIMPROVE_TARGET_BRANCH": (
         "Model routing and providers", USER,

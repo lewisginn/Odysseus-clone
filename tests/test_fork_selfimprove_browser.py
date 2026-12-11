@@ -87,6 +87,17 @@ const HARNESS = process.argv[2];
     if (url.pathname === '/api/selfimprove/queue' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.queue || { paused: false, items: [], history: [] }) });
     }
+    if (url.pathname === '/api/selfimprove/settings') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: state.bg || { source: 'default', endpoint_url: '', model: '' } }) });
+    }
+    if (url.pathname === '/api/selfimprove/settings/bg-model/test') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'connection refused', seconds: 0.1 }) });
+    }
+    if (url.pathname === '/api/selfimprove/settings/bg-model' && req.method() === 'PUT') {
+      const b = JSON.parse(req.postData());
+      state.bg = b.endpoint_url ? { ...b, source: 'settings' } : { source: 'default', endpoint_url: '', model: '' };
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: state.bg }) });
+    }
     if (url.pathname === '/api/selfimprove/activity') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: state.events || [] }) });
     }
@@ -343,3 +354,30 @@ def test_research_now_sends_focus_and_shows_running():
     assert posts == [{"focus": "FPGA <tools>"}]
     assert out["label"].strip() == "Researching…"
     assert out["focusKept"] == "FPGA <tools>"
+
+
+def test_settings_tab_background_model():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-bg-form');
+    result.before = await page.textContent('#si-bg-current');
+    await page.fill('#si-bg-form [name="endpoint_url"]', 'http://pc2:11434/v1');
+    await page.fill('#si-bg-form [name="model"]', 'qwen2.5:7b');
+    await page.click('[data-act="bg-test"]');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent.startsWith('Failed'));
+    result.testStatus = await page.textContent('#si-status');
+    await page.click('[data-act="bg-save"]');
+    await page.waitForSelector('[data-act="bg-clear"]');
+    result.after = await page.textContent('#si-bg-current');
+    result.savedStatus = await page.textContent('#si-status');   // survives the re-render
+    """)
+    assert "Not set" in out["before"]
+    assert out["testStatus"] == "Failed: connection refused"
+    assert "qwen2.5:7b" in out["after"] and "Set here" in out["after"]
+    assert out["savedStatus"] == "Saved."
+    puts = [json.loads(c["body"]) for c in out["calls"]
+            if c["path"] == "/api/selfimprove/settings/bg-model" and c["method"] == "PUT"]
+    assert puts == [{"endpoint_url": "http://pc2:11434/v1", "model": "qwen2.5:7b"}]

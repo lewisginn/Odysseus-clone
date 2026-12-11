@@ -58,8 +58,8 @@ The source tree reads **130** `ODYSSEUS_*` variables: 94 an operator may want to
 
 | Variable | Default | Read in | What it does |
 |---|---|---|---|
-| `ODYSSEUS_BG_ENDPOINT` | *unset* | `src/selfimprove/evals.py` | Endpoint URL for the fork's background self-improvement worker (evals, research). Unset uses the shared background-task model chain. |
-| `ODYSSEUS_BG_MODEL` | *unset* | `src/selfimprove/evals.py` | Model id for the fork's background self-improvement worker. Unset uses the shared background-task model chain. |
+| `ODYSSEUS_BG_ENDPOINT` | *unset* | `src/selfimprove/bgmodel.py` | Endpoint URL for the fork's background self-improvement worker (evals, rewrites, research, the queue), e.g. a second machine's Ollama. Needs ODYSSEUS_BG_MODEL too. Self-Improve > Settings overrides it. Unset uses the shared background-task model chain, which is also the fallback if it is down. |
+| `ODYSSEUS_BG_MODEL` | *unset* | `src/selfimprove/bgmodel.py` | Model id for the fork's background self-improvement worker. Needs ODYSSEUS_BG_ENDPOINT too; Self-Improve > Settings overrides both. |
 | `ODYSSEUS_COPILOT_API_VERSION` | `'2026-06-01'` | `src/copilot.py` | Dated API-version header the Copilot models and chat endpoints require. |
 | `ODYSSEUS_COPILOT_CLIENT_ID` | `'01ab8ac9400c4e429b23'` | `src/copilot.py` | GitHub OAuth client id for the Copilot device flow. The default is the public VS Code client id; override it only with your own allow-listed app. |
 | `ODYSSEUS_DEEPSEEK_REASONING_EFFORT` | `'high'` | `src/llm_core.py` | Reasoning effort for DeepSeek. Only `high` and `max` are accepted; any other value falls back to the default. |

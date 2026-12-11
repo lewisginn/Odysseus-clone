@@ -31,15 +31,15 @@ export async function render(el) {
         lighter model or a second machine to keep your chat model free. If it is unreachable, background work
         falls back to your normal models.</div>
       <div id="si-bg-current">${sourceText(bg)}</div>
-      <form id="si-bg-form" style="display:grid;gap:6px;max-width:560px" onsubmit="return false">
+      <form id="si-bg-form" style="display:grid;gap:6px;max-width:560px">
         <label>Endpoint URL
           <input name="endpoint_url" placeholder="http://192.168.1.50:11434/v1" style="${FIELD}" value="${esc(mine ? bg.endpoint_url : '')}"></label>
         <label>Model
           <input name="model" placeholder="the model name as that server lists it" style="${FIELD}" value="${esc(mine ? bg.model : '')}"></label>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="memory-toolbar-btn" data-act="bg-test">Test</button>
-          <button class="memory-toolbar-btn" data-act="bg-save">Save</button>
-          ${mine ? '<button class="memory-toolbar-btn" data-act="bg-clear">Clear</button>' : ''}
+          <button type="button" class="memory-toolbar-btn" data-act="bg-test">Test</button>
+          <button type="button" class="memory-toolbar-btn" data-act="bg-save">Save</button>
+          ${mine ? '<button type="button" class="memory-toolbar-btn" data-act="bg-clear">Clear</button>' : ''}
         </div>
       </form>
       <div id="si-status" style="min-height:1.2em"></div>

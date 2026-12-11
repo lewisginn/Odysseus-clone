@@ -84,12 +84,16 @@ export function rateableIds(nodes) {
 
 // Activity log colour by event outcome (the last dotted segment of the kind).
 const KIND_COLOR = { promoted: 'var(--green)', merged: 'var(--green)', approved: 'var(--green)',
-                     rejected: 'var(--red)', refused: 'var(--red)', error: 'var(--red)',
-                     failed: 'var(--red)', blocked: 'var(--red)' };
+                     done: 'var(--green)', rejected: 'var(--red)', refused: 'var(--red)',
+                     error: 'var(--red)', failed: 'var(--red)', blocked: 'var(--red)' };
 
-export function kindColor(kind) {
-  const tail = String(kind || '').split('.').pop();
-  return KIND_COLOR[tail] || 'var(--fg)';
+// Colour an activity event by the last word of its kind (queue.item_failed ->
+// failed); gate events say passed/FAILED only in their summary.
+export function kindColor(kind, summary = '') {
+  const tail = String(kind || '').split(/[._]/).pop();
+  if (KIND_COLOR[tail]) return KIND_COLOR[tail];
+  if (/\bFAILED\b/.test(String(summary))) return 'var(--red)';
+  return 'var(--fg)';
 }
 
 // ---- proposals / queue -----------------------------------------------------
@@ -201,7 +205,7 @@ export function gateList(result) {
   if (!gates.length) return '';
   const detail = d => {
     if (d == null || d === '' || d === 'ok') return '';
-    if (Array.isArray(d)) return `<ul style="margin:2px 0 0 1em;padding:0">${d.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    if (Array.isArray(d)) return `<ul style="margin:2px 0 0 1em;padding:0">${d.map(x => `<li style="white-space:pre-wrap">${esc(x)}</li>`).join('')}</ul>`;
     if (typeof d === 'object') {
       const head = d.targets ? `<div style="opacity:.8">${esc(d.targets.length)} test file(s)</div>` : '';
       const body = d.output || (d.reasons && d.reasons.join('\n')) || d.summary;

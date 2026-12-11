@@ -67,6 +67,11 @@ test('rateable ids dedupe and skip messages without a database id', () => {
 test('activity colours follow the outcome', () => {
   assert.equal(kindColor('rewrite.promoted'), 'var(--green)');
   assert.equal(kindColor('queue.item.failed'), 'var(--red)');
+  assert.equal(kindColor('queue.item_failed'), 'var(--red)');
+  assert.equal(kindColor('queue.item_done'), 'var(--green)');
+  assert.equal(kindColor('research.search_failed'), 'var(--red)');
+  assert.equal(kindColor('queue.gate.syntax', 'syntax: FAILED'), 'var(--red)');
+  assert.equal(kindColor('queue.gate.syntax', 'syntax: passed'), 'var(--fg)');
   assert.equal(kindColor('rewrite.candidate'), 'var(--fg)');
   assert.equal(kindColor(undefined), 'var(--fg)');
 });

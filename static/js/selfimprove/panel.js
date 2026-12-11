@@ -95,6 +95,8 @@ export function open(tabId) {
   makeWindowDraggable(modal, { content: modal.querySelector('.modal-content'),
                                 header: modal.querySelector('.modal-header') });
   document.getElementById('selfimprove-close').addEventListener('click', close);
+  // Forms in the panel never navigate (CSP forbids inline handlers, so do it here).
+  modal.addEventListener('submit', (e) => e.preventDefault());
   modal.addEventListener('click', async (e) => {
     if (e.target === modal) { close(); return; }
     const tabBtn = e.target.closest('button[data-tab]');

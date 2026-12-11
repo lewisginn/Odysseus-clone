@@ -18,7 +18,7 @@ export async function render(el) {
       ${events.length ? events.map(ev => `
         <div class="si-event" style="display:flex;gap:8px;border-bottom:1px solid var(--border);padding:4px 0">
           <span style="opacity:.6;white-space:nowrap">${esc(new Date(ev.created_at + 'Z').toLocaleString())}</span>
-          <span style="color:${kindColor(ev.kind)};white-space:nowrap">${esc(ev.kind)}</span>
+          <span style="color:${kindColor(ev.kind, ev.summary)};white-space:nowrap">${esc(ev.kind)}</span>
           <span>${esc(ev.summary)}</span>
         </div>`).join('') : '<div style="opacity:.6">Nothing has happened yet.</div>'}
     </div>`;

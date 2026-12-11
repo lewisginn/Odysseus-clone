@@ -414,3 +414,23 @@ def test_settings_tab_schedules_automation():
     assert posts == [{"name": "Self-Improve: run queue", "task_type": "action", "action": "selfimprove_queue",
                       "trigger_type": "schedule", "schedule": "cron", "cron_expression": "0 * * * *"}]
     assert any(c["path"] == "/api/tasks/x1/resume" and c["method"] == "POST" for c in out["calls"])
+
+
+def test_enter_in_panel_forms_does_not_navigate():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.evaluate(() => { window.__marker = 42; });
+    await page.click('#tool-selfimprove-btn');
+    await page.click('[data-act="p-new"]');
+    await page.waitForSelector('form.si-proposal-form [name="title"]');
+    await page.focus('form.si-proposal-form [name="title"]');
+    await page.keyboard.press('Enter');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-bg-form [name="model"]');
+    await page.focus('#si-bg-form [name="model"]');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    result.marker = await page.evaluate(() => window.__marker);
+    """)
+    assert out["marker"] == 42

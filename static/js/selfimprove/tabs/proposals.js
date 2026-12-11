@@ -22,7 +22,7 @@ export async function render(el, ctx) {
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       ${filters}
       <span style="flex:1"></span>
-      <input id="si-research-focus" class="memory-search" placeholder="Research focus (optional)" maxlength="300" style="max-width:220px" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">
+      <input id="si-research-focus" placeholder="Research focus (optional)" maxlength="300" aria-label="Research focus" style="width:220px;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:2px 6px;font:inherit;font-size:12px;line-height:1.6" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">
       <button class="memory-toolbar-btn" data-act="p-research" ${data.research_running ? 'disabled' : ''}
         title="Search the web (read-only) for tools and features to add, and draft proposals">${data.research_running ? 'Researching…' : 'Research now'}</button>
       <button class="memory-toolbar-btn" data-act="p-new">New proposal</button>

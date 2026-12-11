@@ -379,6 +379,8 @@ class ProposalStore:
             files = json.loads(p.files_json or "[]")
             if p.status != "approved" or not p.approved_hash:
                 raise ProposalConflict("item is no longer approved")
+            if p.held:
+                raise ProposalConflict("item is on hold")
             if approval_hash(p.title, p.plan, files, p.kind) != p.approved_hash:
                 raise ProposalConflict("item changed after approval")
             check_files(p.kind, files)

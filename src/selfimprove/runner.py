@@ -827,7 +827,8 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
     except ProposalError as exc:
         activity.log("queue.item_refused", f"Not running {pid[:8]}: {exc}", ref_id=pid)
         try:
-            if store.get(pid)["status"] == "approved":
+            current = store.get(pid)
+            if current["status"] == "approved" and not current["held"]:
                 store.mark(pid, "failed", result={"ok": False, "reason": str(exc)})
         except ProposalError:
             pass
@@ -993,6 +994,11 @@ async def run_queue(*, implement: Optional[Implement] = None, evaluate: Optional
                 from src.interactive_gate import wait_for_interactive_quiet
                 await wait_for_interactive_quiet("selfimprove queue")
                 if store.paused():
+                    break
+                # The wait can be long: the owner may have held, reordered,
+                # edited or rejected items meanwhile, so pick again.
+                item = store.next_runnable()
+                if not item:
                     break
             if not ran:
                 activity.log("queue.started", "Queue runner started")

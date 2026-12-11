@@ -613,3 +613,37 @@ def test_exec_entries():
                        "[core]\n\tFsMonitor = watcher\n\teditor = vim\n[branch \"m\"]\n\tremote = o\n")
         assert RN.exec_entries(cfg) == ["core.editor=vim", "core.fsmonitor=watcher", "filter.lfs.clean=run-me %f"]
         assert RN.exec_entries(RN.Path(d) / "missing") == []
+
+
+def test_queue_repicks_after_waiting_for_quiet(repo, tmp_path, store, monkeypatch):
+    """Holding an item while the runner waits for the owner to go idle is honoured."""
+    a = approved(store, title="A held during wait")
+    b = approved(store, title="B runs", files=("resources/fork_skills/dev/b-skill/SKILL.md",))
+    waits = []
+
+    async def fake_wait(_reason):
+        waits.append(1)
+        if len(waits) == 1:
+            store.set_held(a, True)
+
+    import src.interactive_gate as gate
+    monkeypatch.setattr(gate, "wait_for_interactive_quiet", fake_wait)
+    order = []
+
+    async def implement(p, current):
+        order.append(p["title"])
+        return {f: GOOD_SKILL.replace("sv-lint", "b-skill") for f in p["files"]}
+
+    res = run(RN.run_queue(implement=implement, evaluate=evals_pass, store=store,
+                           cfg=cfg_for(repo, tmp_path), wait_quiet=True))
+    assert order == ["B runs"] and [r["id"] for r in res["ran"]] == [b]
+    assert store.get(a)["status"] == "approved" and store.get(a)["held"]
+
+
+def test_run_item_refuses_held_item_without_failing_it(repo, tmp_path, store):
+    pid = approved(store)
+    store.set_held(pid, True)
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert "on hold" in res["reason"]
+    assert store.get(pid)["status"] == "approved"

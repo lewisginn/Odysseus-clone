@@ -301,3 +301,65 @@ def test_model_implementer_repairs_once(monkeypatch, tmp_path):
     assert out["b.py"] == "also = (broken\n"          # one retry only; the syntax gate will fail it
     assert len(seen) == 4
     assert "SyntaxError" in seen[1][-1]["content"] and seen[1][-2]["role"] == "assistant"
+
+
+MCP_FILE = "mcp_servers/fork_echo/server.py"
+GOOD_MCP = '''import asyncio
+from mcp.server import Server
+from mcp.server.stdio import stdio_server
+from mcp.types import Tool, TextContent
+
+server = Server("fork-echo")
+
+
+@server.list_tools()
+async def list_tools():
+    return [Tool(name="echo", description="Echo text back.",
+                 inputSchema={"type": "object", "properties": {"text": {"type": "string"}},
+                              "required": ["text"]})]
+
+
+@server.call_tool()
+async def call_tool(name, arguments):
+    return [TextContent(type="text", text=arguments.get("text", ""))]
+
+
+async def run():
+    async with stdio_server() as (r, w):
+        await server.run(r, w, server.create_initialization_options())
+
+
+if __name__ == "__main__":
+    asyncio.run(run())
+'''
+
+
+def test_mcp_gate_handshake(repo, tmp_path, store):
+    cfg = cfg_for(repo, tmp_path)
+    pid = approved(store, title="Echo MCP", files=(MCP_FILE,), kind="mcp",
+                   plan="1. Write a stdio MCP server with one echo tool")
+    res = run(RN.run_item(pid, implement=impl({MCP_FILE: GOOD_MCP}), evaluate=evals_pass, store=store, cfg=cfg))
+    names = [g["name"] for g in res["gates"]]
+    assert res["ok"], res
+    assert names == ["policy", "syntax", "tests", "mcp", "evals"]
+    assert next(g for g in res["gates"] if g["name"] == "mcp")["detail"] == "1 tool(s): echo"
+
+    pid = approved(store, title="Silent MCP", files=("mcp_servers/fork_silent/server.py",), kind="mcp",
+                   plan="1. Write a server")
+    res = run(RN.run_item(pid, implement=impl({"mcp_servers/fork_silent/server.py": "print('not mcp')\n"}),
+                          evaluate=evals_pass, store=store, cfg=cfg_for(repo, tmp_path)))
+    assert res["reason"] == "mcp gate failed"
+
+
+def test_check_tools_and_entry():
+    ok = {"name": "echo", "description": "d", "inputSchema": {"type": "object"}}
+    assert RN.check_tools([ok]) == []
+    assert RN.check_tools([]) == ["the server lists no tools"]
+    bad = RN.check_tools([ok, ok, {"name": "bad name!", "description": "", "inputSchema": {"type": "string"}}])
+    assert "duplicate tool names" in bad and any("bad tool name" in p for p in bad)
+    assert any("JSON Schema object" in p for p in bad)
+    assert any("invalid inputSchema" in p for p in RN.check_tools(
+        [{"name": "x", "description": "d", "inputSchema": {"type": "object", "properties": 5}}]))
+    assert RN.mcp_entry(["mcp_servers/fork_a/util.py", "mcp_servers/fork_a/server.py"]) == "mcp_servers/fork_a/server.py"
+    assert RN.mcp_entry(["mcp_servers/fork_a/only.py"]) == "mcp_servers/fork_a/only.py"
+    assert RN.mcp_entry(["mcp_servers/fork_a/a.py", "mcp_servers/fork_a/b.py"]) is None

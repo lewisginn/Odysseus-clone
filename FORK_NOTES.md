@@ -88,6 +88,7 @@ All three are admin-only and show up in Tasks.
    - **policy.** Only the approved files change, and no protected path. No package installs unless the plan contains the same command. Code contacts only hosts the plan names. Python imports must be stdlib, local, or already installed. Network modules, `subprocess`, shell calls, `__import__`, absolute or home-directory paths each need the plan to say so.
    - **syntax.** `py_compile`, `node --check`, JSON, and SKILL.md frontmatter (the name must match its folder).
    - **tests.** The relevant slice per kind, plus any `tests/test_fork_*` the item adds, plus `ODYSSEUS_SELFIMPROVE_TESTS`. They run in a subprocess with secrets stripped from the environment, proxies pointed at a dead port, `PIP_NO_INDEX`, a private data dir, a time limit, and on POSIX CPU and memory rlimits.
+   - **mcp** (MCP items only). Starts the new server over stdio in the same sandbox with the official MCP client. It must complete the handshake and list at least one tool, each with a unique valid name, a description, and a valid JSON Schema object for its input.
    - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress. Other kinds skip this gate and say so.
 5. **Commit** the approved files on the item branch, pass or fail, so you can inspect what was produced.
 6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Bringing that work into the branch you run is **your** step. Either:
@@ -120,7 +121,7 @@ All three are admin-only and show up in Tasks.
 
 - **The sandbox is not a security boundary.** The tests gate runs code the model wrote, as your user. The policy gate, env scrubbing, and time and memory limits make an accident unlikely and an obvious attack visible. They can't stop deliberately obfuscated code. Two things keep this acceptable: you approve every plan, and the integration branch is merged only by you. Stronger isolation means running the gates in a container or WSL VM. That's a planned upgrade (see `docs/fork/ROADMAP.md`).
 - **Windows** gets the wall-clock limit only. `resource` rlimits are POSIX-only.
-- **Evals** check behaviour changes visible in the prompt. They don't exercise new MCP servers or core code paths. For those kinds, the existing tests are the gate.
+- **Evals** check behaviour changes visible in the prompt. MCP items get a protocol smoke test (handshake and tool listing), not a correctness check of each tool. Core items rely on the existing tests.
 - **New MCP servers** land as files. Registering one in Settings → MCP stays manual, deliberately.
 - **Quality depends on your model.** A 14B model writes small skills well. Larger `core` changes will often fail a gate, which is the intended outcome.
 

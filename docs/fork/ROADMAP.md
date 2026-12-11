@@ -43,7 +43,10 @@ Nothing below matters until the pipeline has run against a real model. Checklist
 
 **Done when:** a deliberately malicious test (one that writes to `~` or opens a socket) fails inside the sandbox and leaves no trace on the host.
 
-## 3. Behavioural evals for MCP and core items
+## 3. Behavioural evals for MCP and core items (MCP smoke test done)
+
+Built: the `mcp` gate (handshake, tool list, schema checks). Still open: calling each tool, the core-app smoke boot, and per-proposal acceptance checks.
+
 
 **Why.** Today, only skills get an eval gate. MCP servers and core changes are gated by existing tests, which may not exercise the new code at all.
 

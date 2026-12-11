@@ -167,7 +167,7 @@ def sandbox_env(worktree: Path) -> Dict[str, str]:
         "ALL_PROXY": dead, "NO_PROXY": "localhost,127.0.0.1", "no_proxy": "localhost,127.0.0.1",
         "PIP_NO_INDEX": "1", "npm_config_offline": "true",
         "ODYSSEUS_DATA_DIR": str(worktree / ".sandbox-data"),
-        "ODYSSEUS_SANDBOX": "1", "PYTHONDONTWRITEBYTECODE": "1",
+        "ODYSSEUS_SANDBOX": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(worktree),
     })
     return env
 
@@ -277,6 +277,82 @@ def tests_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig) -> Dict[st
     proc = run_limited(cmd, wt, cfg.test_timeout, cfg.memory_mb)
     detail = {"targets": targets, "exit": proc.returncode, "output": _tail(proc.stdout + proc.stderr)}
     return gate("tests", proc.returncode == 0, detail)
+
+
+# --- MCP smoke gate ----------------------------------------------------------
+
+# Run by ``python -c`` in the sandbox: start the server over stdio with the
+# official client, do the MCP handshake, list tools, print them as JSON.
+_MCP_DRIVER = r"""
+import asyncio, json, os, sys
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main(entry):
+    params = StdioServerParameters(command=sys.executable, args=[entry], env=dict(os.environ), cwd=os.getcwd())
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            tools = (await s.list_tools()).tools
+            print(json.dumps({"tools": [{"name": t.name, "description": t.description or "",
+                                         "inputSchema": t.inputSchema} for t in tools]}))
+
+asyncio.run(asyncio.wait_for(main(sys.argv[1]), float(sys.argv[2])))
+"""
+_TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def mcp_entry(files: List[str]) -> Optional[str]:
+    py = [f for f in files if f.startswith("mcp_servers/fork_") and f.endswith(".py")]
+    for f in py:
+        if Path(f).name in ("server.py", "__main__.py"):
+            return f
+    return py[0] if len(py) == 1 else None
+
+
+def check_tools(tools: List[Dict[str, Any]]) -> List[str]:
+    problems = []
+    if not tools:
+        problems.append("the server lists no tools")
+    names = [t.get("name", "") for t in tools]
+    for n in names:
+        if not _TOOL_NAME_RE.match(n):
+            problems.append(f"bad tool name {n!r}")
+    if len(set(names)) != len(names):
+        problems.append("duplicate tool names")
+    try:
+        from jsonschema import Draft202012Validator
+    except Exception:  # pragma: no cover - jsonschema ships with the app
+        Draft202012Validator = None
+    for t in tools:
+        schema = t.get("inputSchema")
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            problems.append(f"{t.get('name')}: inputSchema must be a JSON Schema object")
+            continue
+        if Draft202012Validator is not None:
+            try:
+                Draft202012Validator.check_schema(schema)
+            except Exception as exc:
+                problems.append(f"{t.get('name')}: invalid inputSchema ({str(exc).splitlines()[0][:200]})")
+        if not (t.get("description") or "").strip():
+            problems.append(f"{t.get('name')}: no description (the agent can't tell when to use it)")
+    return problems
+
+
+def mcp_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig, timeout: float = 60) -> Dict[str, Any]:
+    entry = mcp_entry(proposal["files"])
+    if not entry:
+        return gate("mcp", False, "no server entry point: add mcp_servers/fork_<name>/server.py to the plan")
+    proc = run_limited([cfg.python, "-c", _MCP_DRIVER, entry, str(timeout)], wt, timeout + 15, cfg.memory_mb)
+    if proc.returncode != 0:
+        return gate("mcp", False, {"output": _tail(proc.stderr or proc.stdout)})
+    try:
+        tools = json.loads(proc.stdout.strip().splitlines()[-1])["tools"]
+    except (ValueError, KeyError, IndexError):
+        return gate("mcp", False, {"output": "server did not complete the MCP handshake\n" + _tail(proc.stdout)})
+    problems = check_tools(tools)
+    detail: Any = problems or f"{len(tools)} tool(s): " + ", ".join(t["name"] for t in tools)
+    return gate("mcp", not problems, detail)
 
 
 # --- the model as implementer ------------------------------------------------
@@ -494,8 +570,11 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             if not changed:
                 gates.append(gate("changes", False, "the implementation changed nothing"))
                 return written
-            for step in (lambda: syntax_gate(wt, proposal["files"], cfg),
-                         lambda: tests_gate(wt, proposal, cfg)):
+            steps = [lambda: syntax_gate(wt, proposal["files"], cfg),
+                     lambda: tests_gate(wt, proposal, cfg)]
+            if proposal["kind"] == "mcp":
+                steps.append(lambda: mcp_gate(wt, proposal, cfg))
+            for step in steps:
                 g = await asyncio.to_thread(step)
                 gates.append(g)
                 activity.log(f"queue.gate.{g['name']}", f"{g['name']}: {'passed' if g['ok'] else 'FAILED'}",

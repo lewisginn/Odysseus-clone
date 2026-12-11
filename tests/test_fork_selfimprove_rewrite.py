@@ -275,3 +275,67 @@ def test_feedback_route_rejects_agent_loopback():
     with pytest.raises(HTTPException) as exc:
         require_human_user(Req())
     assert exc.value.status_code == 403
+
+
+# --- review fixes: tolerant JSON, stale drafts ------------------------------
+
+from src.selfimprove.jsonreply import extract_object
+
+
+@pytest.mark.parametrize("reply,expected", [
+    ('{"a": 1}', {"a": 1}),
+    ('<think>{"no": 1}</think>Sure:\n```json\n{"a": 1}\n```\nFill in {name} later.', {"a": 1}),
+    ('{"other": 2} then {"a": {"b": "}"}}', {"a": {"b": "}"}}),   # first object lacks the key
+])
+def test_extract_object(reply, expected):
+    assert extract_object(reply, ("a",)) == expected
+
+
+@pytest.mark.parametrize("reply,msg", [
+    ("no json here", "no JSON object"),
+    ('{"a": 1,}', "did not parse"),
+    ('{"b": 1}', "lacks 'a'"),
+])
+def test_extract_object_errors(reply, msg):
+    with pytest.raises(ValueError, match=msg):
+        extract_object(reply, ("a",))
+
+
+def test_parse_reply_ignores_braces_after_the_json():
+    reply = ('{"instructions": "- Be terse.", "rationale": "r"}\n'
+             "Tip: wrap names like {this}.")
+    assert rewrite.parse_reply(reply)["instructions"] == "- Be terse."
+
+
+def test_unattended_promote_refuses_a_stale_draft(env):
+    store = env["store"]
+    first = store.create_candidate("- one")
+    store.record_eval(first["id"], {"passed": True})
+    store.promote(first["id"])
+    auto = store.create_candidate("- auto", source="feedback")      # drafted against v1
+    store.record_eval(auto["id"], {"passed": True})
+    other = store.create_candidate("- owner edit")
+    store.record_eval(other["id"], {"passed": True})
+    store.promote(other["id"])                                       # owner moved on
+    with pytest.raises(ins.InstructionError, match="changed since"):
+        store.promote(auto["id"], only_if_based_on_live=True)
+    assert store.live_text() == "- owner edit"
+    store.promote(auto["id"])                  # the owner may still choose it by hand
+    assert store.live_text() == "- auto"
+
+
+def test_cycle_keeps_candidate_when_live_changes_during_eval(env):
+    _seed_feedback(env)
+
+    async def evaluate(version_id):
+        other = env["store"].create_candidate("- owner edit")
+        env["store"].record_eval(other["id"], {"passed": True})
+        env["store"].promote(other["id"])
+        report = {"passed": True, "reasons": [], "summary": {}}
+        env["store"].record_eval(version_id, report)
+        return report
+
+    r = _run(env, _complete("- Be terse."), evaluate, auto_promote=True)
+    assert r.status == "candidate" and "changed since" in r.message
+    assert env["store"].live_text() == "- owner edit"
+    assert activity.recent()[0]["kind"] == "rewrite.awaiting"

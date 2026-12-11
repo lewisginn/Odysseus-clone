@@ -15,7 +15,6 @@ The model, evals and stores are injectable, so the cycle runs offline in tests.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from dataclasses import dataclass
@@ -27,6 +26,7 @@ from src.selfimprove.instructions import (
     DEFAULT_TRACK, MAX_TEXT_CHARS, InstructionError, InstructionStore, get_store,
 )
 from src.selfimprove.feedback import FeedbackStore, get_feedback_store
+from src.selfimprove.jsonreply import extract_object
 
 MIN_FEEDBACK_ITEMS = 3
 MAX_FEEDBACK_ITEMS = 12
@@ -95,17 +95,9 @@ def build_messages(current: str, items: List[Dict[str, Any]]) -> List[Dict[str, 
     ]
 
 
-_JSON_RE = re.compile(r"\{.*\}", re.S)
-
-
 def parse_reply(reply: str) -> Dict[str, str]:
     """Pull {"instructions", "rationale"} out of a model reply."""
-    text = str(reply or "")
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
-    m = _JSON_RE.search(text)
-    if not m:
-        raise ValueError("model reply contained no JSON object")
-    data = json.loads(m.group(0))
+    data = extract_object(reply, ("instructions",))
     instructions = data.get("instructions")
     if not isinstance(instructions, str):
         raise ValueError("model reply has no 'instructions' string")
@@ -192,7 +184,14 @@ async def run_cycle(complete: Complete, evaluate: Evaluate, *,
                      ref_id=vid)
         return CycleResult("candidate", f"passed evals; not promoted because {why}", vid, report)
 
-    store.promote(vid)
+    try:
+        store.promote(vid, only_if_based_on_live=True)
+    except InstructionError as exc:
+        # The track changed while the eval ran (pinned, rolled back, edited):
+        # keep the candidate for the owner instead of crashing the cycle.
+        activity.log("rewrite.awaiting", f"v{version['number']} passed evals; not promoted: {exc}",
+                     ref_id=vid)
+        return CycleResult("candidate", f"passed evals; not promoted: {exc}", vid, report)
     activity.log("rewrite.promoted", f"v{version['number']} passed evals and is now live", ref_id=vid,
                  detail={"rationale": draft["rationale"], "summary": report.get("summary")})
     return CycleResult("promoted", "passed evals and promoted", vid, report)

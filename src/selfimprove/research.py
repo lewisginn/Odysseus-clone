@@ -20,12 +20,12 @@ from __future__ import annotations
 import asyncio
 import difflib
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from src.selfimprove import activity
+from src.selfimprove.jsonreply import extract_object
 from src.selfimprove.proposals import (
     EFFORTS,
     KINDS,
@@ -86,18 +86,8 @@ _DRAFT_SYSTEM = (
     '"checks": [{"type": "contains", "value": "expected text"}]}.'
 )
 
-_JSON_RE = re.compile(r"\{.*\}", re.S)
-
-
-def _load_json(reply: str) -> Dict[str, Any]:
-    text = re.sub(r"<think>.*?</think>", "", str(reply or ""), flags=re.S)
-    m = _JSON_RE.search(text)
-    if not m:
-        raise ValueError("model reply contained no JSON object")
-    data = json.loads(m.group(0))
-    if not isinstance(data, dict):
-        raise ValueError("model reply JSON is not an object")
-    return data
+def _load_json(reply: str, key: str) -> Dict[str, Any]:
+    return extract_object(reply, (key,))
 
 
 def capability_summary(root: Path = REPO_ROOT, existing_titles: Optional[List[str]] = None,
@@ -120,7 +110,7 @@ def build_query_messages(summary: Dict[str, Any]) -> List[Dict[str, str]]:
 
 
 def parse_queries(reply: str) -> List[str]:
-    data = _load_json(reply)
+    data = _load_json(reply, "queries")
     raw = data.get("queries")
     if not isinstance(raw, list):
         raise ValueError("model reply has no 'queries' list")
@@ -163,7 +153,7 @@ def is_duplicate(title: str, existing: List[str]) -> bool:
 
 def parse_drafts(reply: str, allowed_urls: set) -> List[Dict[str, Any]]:
     """Validate model drafts. Returns dicts with either ``proposal`` or ``skipped``."""
-    data = _load_json(reply)
+    data = _load_json(reply, "proposals")
     raw = data.get("proposals")
     if not isinstance(raw, list):
         raise ValueError("model reply has no 'proposals' list")

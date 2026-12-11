@@ -202,7 +202,8 @@ class InstructionStore:
         finally:
             db.close()
 
-    def promote(self, version_id: str, *, force: bool = False) -> Dict[str, Any]:
+    def promote(self, version_id: str, *, force: bool = False,
+                only_if_based_on_live: bool = False) -> Dict[str, Any]:
         db = self._session_factory()
         track = None
         try:
@@ -214,6 +215,11 @@ class InstructionStore:
             automatic = v.source in AUTOMATIC_SOURCES
             if automatic and t.pinned:
                 raise InstructionError("Track is pinned: automatic rewrites are blocked")
+            if only_if_based_on_live and v.parent_id != t.live_version_id:
+                # Drafted against instructions that are no longer live (the owner
+                # rolled back or promoted something else meanwhile): promoting it
+                # unattended would silently undo their change.
+                raise InstructionError("Live instructions changed since this draft was written")
             report = json.loads(v.eval_json) if v.eval_json else None
             passed = bool(report and report.get("passed"))
             if not passed and (automatic or not force):

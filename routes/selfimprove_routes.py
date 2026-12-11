@@ -381,6 +381,15 @@ def setup_selfimprove_routes() -> APIRouter:
             activity.log("queue.recovered", "Marked items interrupted by a restart as failed")
     except Exception:
         logger.exception("Could not recover interrupted queue items")
+    try:
+        # ...and check the git settings it may have left changed, then drop its worktree.
+        from src.selfimprove.runner import recover_after_restart
+        found = recover_after_restart()
+        if found["worktrees"]:
+            activity.log("queue.recovered", f"Removed {len(found['worktrees'])} leftover worktree(s)",
+                         detail=found)
+    except Exception:
+        logger.exception("Could not check git settings after a restart")
 
     def _p(fn, *args, **kwargs):
         try:

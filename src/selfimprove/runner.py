@@ -33,6 +33,7 @@ log, and the queue moves on.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -838,6 +839,66 @@ def restore_git_control(snap: Optional[Dict[str, Any]]) -> List[str]:
     return changed
 
 
+SNAPSHOT_FILE = "_git_control_snapshot.json"
+
+
+def _snapshot_path(cfg: RunnerConfig) -> Path:
+    return Path(cfg.worktree_root) / SNAPSHOT_FILE
+
+
+def save_git_control(cfg: RunnerConfig, snap: Dict[str, Any]) -> None:
+    """Keep the snapshot on disk while gates run, so a crash (or a gate that
+    kills the app) still gets its git settings checked at the next start."""
+    def enc(b):
+        return None if b is None else base64.b64encode(b).decode("ascii")
+    data = {"dirs": snap["dirs"], "hooks": {k: enc(v) for k, v in snap["hooks"].items()},
+            "configs": {k: {"bytes": enc(v["bytes"]), "exec": v["exec"]}
+                        for k, v in snap["configs"].items()}}
+    path = _snapshot_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def load_git_control(cfg: RunnerConfig) -> Optional[Dict[str, Any]]:
+    path = _snapshot_path(cfg)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    def dec(v):
+        return None if v is None else base64.b64decode(v)
+    return {"dirs": data["dirs"], "hooks": {k: dec(v) for k, v in data["hooks"].items()},
+            "configs": {k: {"bytes": dec(v["bytes"]), "exec": v["exec"]}
+                        for k, v in data["configs"].items()}}
+
+
+def clear_git_control(cfg: RunnerConfig) -> None:
+    try:
+        _snapshot_path(cfg).unlink()
+    except OSError:
+        pass
+
+
+def recover_after_restart(cfg: Optional[RunnerConfig] = None) -> Dict[str, Any]:
+    """At startup: check git settings an interrupted item left behind, and
+    remove its worktree. Returns what was found."""
+    cfg = cfg or RunnerConfig.from_env()
+    out: Dict[str, Any] = {"tripped": [], "worktrees": []}
+    snap = load_git_control(cfg)
+    if snap is not None:
+        out["tripped"] = restore_git_control(snap)
+        if out["tripped"]:
+            _log_tripwire(None, out["tripped"])
+        clear_git_control(cfg)
+    root = Path(cfg.worktree_root)
+    if root.is_dir():
+        for wt in sorted(p for p in root.iterdir() if p.is_dir()):
+            _remove_worktree(cfg, wt)
+            out["worktrees"].append(wt.name)
+    return out
+
+
 def _restore_written(wt: Path, written: Dict[str, str]) -> List[str]:
     """Rewrite each produced file with its checked content; return those that had changed."""
     changed = []
@@ -912,6 +973,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         await asyncio.to_thread(git, ["worktree", "add", "-b", branch, str(wt), base], cfg.repo)
         result.update(branch=branch, base=base)
         control = await asyncio.to_thread(snapshot_git_control, cfg.repo, wt)
+        await asyncio.to_thread(save_git_control, cfg, control)
 
         async def _work():
             unavailable = await asyncio.to_thread(sandbox_mod.check_available, cfg.sandbox)
@@ -973,6 +1035,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             raise
         tripped = await asyncio.to_thread(restore_git_control, control)
         control = None
+        clear_git_control(cfg)
         if tripped:
             gates.append(gate("git-safety", False, tripped))
             _log_tripwire(pid, tripped)
@@ -1009,6 +1072,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
         result["seconds"] = round(time.monotonic() - started, 1)
         if control is not None:              # the gates were cut short: check before any more git
             tripped = await asyncio.to_thread(restore_git_control, control)
+            clear_git_control(cfg)
             if tripped:
                 _log_tripwire(pid, tripped)
                 result["reason"] = (result.get("reason") or "") + "; git settings were tampered with"

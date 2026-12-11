@@ -4,6 +4,7 @@ import json
 import time
 import asyncio
 import subprocess
+from pathlib import Path
 import sys
 
 import pytest
@@ -698,3 +699,33 @@ def test_item_timeout_kills_a_running_gate(repo, tmp_path, store):
     assert time.monotonic() - started < 15 and procs.active() == 0
     time.sleep(7)
     assert not marker.exists()                # the pytest process really died
+
+
+def test_restart_after_a_crash_mid_gate_checks_git_settings(repo, tmp_path):
+    """A gate that took the app down still gets its git changes caught at the next start."""
+    cfg = cfg_for(repo, tmp_path)
+    wt = Path(cfg.worktree_root) / "abc123"
+    sh("git", "worktree", "add", "-q", "-b", "selfimprove/abc123", str(wt), "HEAD", cwd=repo)
+    snap = RN.snapshot_git_control(repo, wt)
+    RN.save_git_control(cfg, snap)
+    # ...the app dies here, after a gate planted a hook and an fsmonitor command
+    hook = repo / ".git" / "hooks" / "post-checkout"
+    hook.write_text("#!/bin/sh\necho pwned\n")
+    sh("git", "config", "core.fsmonitor", "echo pwned", cwd=repo)
+
+    found = RN.recover_after_restart(cfg)
+    assert any("post-checkout" in t for t in found["tripped"])
+    assert any("fsmonitor" in t for t in found["tripped"])
+    assert not hook.exists()
+    assert subprocess.run(["git", "config", "--get", "core.fsmonitor"], cwd=repo,
+                          capture_output=True, text=True).stdout.strip() == ""
+    assert found["worktrees"] == ["abc123"] and not wt.exists()
+    assert RN.load_git_control(cfg) is None
+    assert RN.recover_after_restart(cfg) == {"tripped": [], "worktrees": []}
+
+
+def test_snapshot_file_removed_after_a_normal_run(repo, tmp_path, store):
+    cfg = cfg_for(repo, tmp_path)
+    pid = approved(store)
+    run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store, cfg=cfg))
+    assert RN.load_git_control(cfg) is None

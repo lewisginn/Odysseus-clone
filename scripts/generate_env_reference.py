@@ -432,6 +432,28 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "On by default. Set 0, false, no or off to drop the gate that checks a local "
         "endpoint before routing a request to it.",
     ),
+    "ODYSSEUS_LLM_TIMEOUT": (
+        "Model routing and providers", USER,
+        "Default read timeout in seconds for non-streaming model calls that do not "
+        "pass their own. Defaults to 30.",
+    ),
+    "ODYSSEUS_LLM_STREAM_TIMEOUT": (
+        "Model routing and providers", USER,
+        "Default read timeout in seconds for streaming model calls that do not pass "
+        "their own. Defaults to 300.",
+    ),
+    "ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT": (
+        "Model routing and providers", USER,
+        "Minimum read timeout in seconds for every call to a local endpoint, raising "
+        "shorter hardcoded timeouts so a cold local model load does not time out. "
+        "0 (default) disables it.",
+    ),
+    "ODYSSEUS_OLLAMA_NUM_CTX": (
+        "Model routing and providers", USER,
+        "Cap on the context window for local Ollama endpoints: limits the num_ctx "
+        "sent to Ollama and the window prompts are budgeted against. Set it to "
+        "match OLLAMA_CONTEXT_LENGTH. 0 (default) disables it.",
+    ),
     "ODYSSEUS_FIRST_TOKEN_TIMEOUT": (
         "Model routing and providers", USER,
         "Seconds to wait for the first streamed token from a local endpoint before "

@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from fastapi import HTTPException
 from typing import Optional, Dict, List, Tuple
 from src.model_context import get_context_length, DEFAULT_CONTEXT, is_local_endpoint
+from src.constants import LLM_DEFAULT_TIMEOUT, LLM_STREAM_TIMEOUT, LOCAL_LLM_MIN_TIMEOUT
 from src.model_profiles import is_odysseus_merged_tools_model
 from urllib.parse import urlparse
 
@@ -179,12 +180,12 @@ async def _local_model_slot(target_url: str, model: str, workload: Optional[str]
 
 class LLMConfig:
     """Configuration constants for LLM operations."""
-    DEFAULT_TIMEOUT = 30
+    DEFAULT_TIMEOUT = LLM_DEFAULT_TIMEOUT
     DEFAULT_TEMPERATURE = 1.0
     DEFAULT_MAX_TOKENS = 32768
     MAX_RETRIES = 3
     RETRY_DELAY = 0.5
-    STREAM_TIMEOUT = 300
+    STREAM_TIMEOUT = LLM_STREAM_TIMEOUT
     # TCP+TLS connect budget for a SINGLE attempt. The old hard-coded 3.0s
     # assumed LAN/Tailscale peers ('SYN in <100ms'); it is too tight for public
     # cloud endpoints (offshore APIs take ~0.5-1.5s cold, with jitter), so a
@@ -201,14 +202,28 @@ class _FallbackIneligibleHTTPException(HTTPException):
     fallback_eligible = False
 
 
-def _call_timeout(read_timeout) -> httpx.Timeout:
+def _effective_read_timeout(read_timeout, url: Optional[str] = None) -> float:
+    """Apply the ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT floor to local endpoints."""
+    value = float(read_timeout)
+    if LOCAL_LLM_MIN_TIMEOUT > 0 and url:
+        try:
+            if is_local_endpoint(url):
+                value = max(value, float(LOCAL_LLM_MIN_TIMEOUT))
+        except Exception:
+            pass
+    return value
+
+
+def _call_timeout(read_timeout, url: Optional[str] = None) -> httpx.Timeout:
     """Per-request timeout for non-streaming LLM calls (connect from config)."""
-    return httpx.Timeout(connect=LLMConfig.CONNECT_TIMEOUT, read=float(read_timeout), write=10.0, pool=5.0)
+    read = _effective_read_timeout(read_timeout, url)
+    return httpx.Timeout(connect=LLMConfig.CONNECT_TIMEOUT, read=read, write=10.0, pool=5.0)
 
 
-def _stream_timeout(read_timeout) -> httpx.Timeout:
+def _stream_timeout(read_timeout, url: Optional[str] = None) -> httpx.Timeout:
     """Per-request timeout for streaming LLM calls (connect from config)."""
-    return httpx.Timeout(connect=LLMConfig.CONNECT_TIMEOUT, read=float(read_timeout), write=30.0, pool=5.0)
+    read = _effective_read_timeout(read_timeout, url)
+    return httpx.Timeout(connect=LLMConfig.CONNECT_TIMEOUT, read=read, write=30.0, pool=5.0)
 
 
 def _first_token_timeout(url: str, stream_timeout: int) -> float:
@@ -2777,7 +2792,7 @@ async def llm_call_async(
     if _is_host_dead(target_url):
         raise HTTPException(503, f"Upstream {_host_key(target_url)} marked unreachable (cooldown active)")
 
-    call_timeout = _call_timeout(timeout)
+    call_timeout = _call_timeout(timeout, target_url)
     attempt = 0
     while attempt < max_retries:
         attempt += 1
@@ -3061,7 +3076,7 @@ async def _stream_llm_inner(url: str, model: str, messages: List[Dict], temperat
     # connect blip (offshore/public endpoints) surfacing as a 503 on this stream
     # path, which -- unlike llm_call -- does not retry the connect.
     _debug_llm_request_shape(payload, provider=provider, target_url=target_url)
-    stream_timeout = _stream_timeout(timeout)
+    stream_timeout = _stream_timeout(timeout, target_url)
 
     if _is_host_dead(target_url):
         yield f'event: error\ndata: {json.dumps({"error": f"Upstream {_host_key(target_url)} unreachable (cooldown active)", "status": 503})}\n\n'

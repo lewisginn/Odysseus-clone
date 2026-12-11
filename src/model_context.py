@@ -243,6 +243,37 @@ KNOWN_CONTEXT_WINDOWS = {
 _context_cache: Dict[Tuple[str, str], Tuple[int, bool]] = {}
 
 
+def _is_local_ollama_endpoint(url: str) -> bool:
+    """A local Ollama server: the default 11434 port, or 'ollama' in the host name.
+
+    Hosted ollama.com is excluded; its windows come from the provider.
+    """
+    try:
+        parsed = urlparse(url if "://" in url else f"http://{url}")
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if host == "ollama.com" or host.endswith(".ollama.com"):
+        return False
+    if parsed.port != 11434 and "ollama" not in host:
+        return False
+    return is_local_endpoint(url)
+
+
+def _apply_ollama_num_ctx_cap(endpoint_url: str, ctx: int, known: bool) -> Tuple[int, bool]:
+    """Clamp the window for local Ollama to ODYSSEUS_OLLAMA_NUM_CTX (fork).
+
+    An explicitly configured cap is trusted, so an unknown window becomes the cap.
+    """
+    from src.constants import OLLAMA_NUM_CTX_CAP
+    cap = OLLAMA_NUM_CTX_CAP
+    if cap <= 0 or not _is_local_ollama_endpoint(endpoint_url):
+        return ctx, known
+    if not known or ctx <= 0 or ctx > cap:
+        return cap, True
+    return ctx, known
+
+
 def _get_context_length_cached(endpoint_url: str, model: str) -> Tuple[int, bool]:
     """Return (context_length, known). ``known`` is False only when the value is a
     bare DEFAULT_CONTEXT fallback (no endpoint report and not in the known table)."""
@@ -257,6 +288,7 @@ def _get_context_length_cached(endpoint_url: str, model: str) -> Tuple[int, bool
         return _context_cache[cache_key]
 
     ctx, known = _query_context_length(endpoint_url, model)
+    ctx, known = _apply_ollama_num_ctx_cap(endpoint_url, ctx, known)
     # Only cache non-default values to allow retry on next request.
     # Local endpoints can restart with a different --max-model-len while keeping
     # the same model id, so always re-query them instead of serving stale cache.

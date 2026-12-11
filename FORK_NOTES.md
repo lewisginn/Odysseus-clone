@@ -65,6 +65,16 @@ All new code lives in fork-owned modules: `src/selfimprove/`, `routes/selfimprov
 - **Docker.** Host Ollama is reachable at `http://host.docker.internal:11434/v1`, with `OLLAMA_HOST=0.0.0.0:11434`.
 - **Windows.** Upstream says Windows "is not actively tested" (`CONTRIBUTING.md`). `launch-windows.ps1` sets up the venv and binds to `127.0.0.1`. The shell tool needs Git for Windows' `bash.exe`. Run `git config core.longpaths true`.
 
+### Done on `claude/m1-runtime`
+
+| Variable | Default | Your setting |
+|---|---|---|
+| `ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT` | 0 (off) | `180`: floor on every local call's read timeout, which covers the scattered hardcoded literals |
+| `ODYSSEUS_LLM_TIMEOUT` / `ODYSSEUS_LLM_STREAM_TIMEOUT` | 30 / 300 | Leave as is |
+| `ODYSSEUS_OLLAMA_NUM_CTX` | 0 (off) | `16384`. Must match `OLLAMA_CONTEXT_LENGTH`. Caps native `num_ctx` and the prompt budget. |
+
+Put these in `.env`; it loads before the constants are read. Bad values fail at startup. Tests: `tests/test_fork_runtime_config.py`.
+
 ## Safety constraints for the queue runner
 
 - Each item runs in its own `git worktree` on branch `selfimprove/<item-id>`, never on the running checkout.

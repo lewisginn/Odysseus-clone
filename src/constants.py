@@ -130,6 +130,38 @@ MAX_DIFF_LINES = 400            # cap for edit_file unified-diff display
 WEB_FETCH_SOFT_MAX_BYTES = 2_000_000    # default download budget (2 MB)
 WEB_FETCH_HARD_MAX_BYTES = 20_000_000   # absolute ceiling, even with override (20 MB)
 
+# Fork: local-model runtime knobs (FORK_NOTES.md, milestone 1).
+# All default to upstream behaviour when unset. Invalid values fail fast at
+# startup, matching the upload-limit variables.
+def _env_number(name, default, cast=float, minimum=0):
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        value = cast(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from None
+    if value < minimum:
+        raise ValueError(f"{name} must be >= {minimum}, got {raw!r}")
+    return value
+
+
+# Read timeout (seconds) for non-streaming / streaming LLM calls when a caller
+# does not pass its own.
+LLM_DEFAULT_TIMEOUT = _env_number("ODYSSEUS_LLM_TIMEOUT", 30, minimum=1)
+LLM_STREAM_TIMEOUT = _env_number("ODYSSEUS_LLM_STREAM_TIMEOUT", 300, minimum=1)
+# Minimum read timeout applied to every call against a LOCAL endpoint, even when
+# the caller hardcodes a shorter one (many call sites pass 15-180s literals).
+# A cold model load in Ollama can take longer than those. 0 disables the floor.
+LOCAL_LLM_MIN_TIMEOUT = _env_number("ODYSSEUS_LOCAL_LLM_MIN_TIMEOUT", 0)
+# Cap on the context window used for local Ollama endpoints. Bounds both the
+# num_ctx sent on the native /api path and the window Odysseus budgets prompts
+# against, so a model advertising 128k does not spill out of VRAM and /v1
+# prompts are not silently truncated by a smaller server-side
+# OLLAMA_CONTEXT_LENGTH. Set it to the same value as OLLAMA_CONTEXT_LENGTH.
+# 0 disables the cap.
+OLLAMA_NUM_CTX_CAP = _env_number("ODYSSEUS_OLLAMA_NUM_CTX", 0, cast=int)
+
 # API Configuration
 MAX_CONTEXT_MESSAGES = 90
 REQUEST_TIMEOUT = 20

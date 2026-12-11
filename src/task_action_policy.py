@@ -7,6 +7,10 @@ ADMIN_ONLY_TASK_ACTIONS = frozenset({
     "run_script",
     "ssh_command",
     "cookbook_serve",
+    # Fork: self-improvement actions change the assistant's own behaviour.
+    "selfimprove_rewrite",
+    "selfimprove_research",
+    "selfimprove_queue",
 })
 
 

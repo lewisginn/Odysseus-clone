@@ -65,3 +65,29 @@ export function shouldPromptConnect({ dismissed, status, rows }) {
   if (status !== 200) return false;
   return Array.isArray(rows) && rows.length === 0;
 }
+
+// Thumbs toggle: clicking the active thumb clears the rating (0).
+export function nextRating(current, clicked) {
+  return current === clicked ? 0 : clicked;
+}
+
+// Message ids in a rendered chat that can be rated: assistant messages that
+// carry a database id and have an action bar.
+export function rateableIds(nodes) {
+  const out = [];
+  for (const n of nodes) {
+    const id = n?.dataset?.dbId;
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+// Activity log colour by event outcome (the last dotted segment of the kind).
+const KIND_COLOR = { promoted: 'var(--green)', merged: 'var(--green)', approved: 'var(--green)',
+                     rejected: 'var(--red)', refused: 'var(--red)', error: 'var(--red)',
+                     failed: 'var(--red)', blocked: 'var(--red)' };
+
+export function kindColor(kind) {
+  const tail = String(kind || '').split('.').pop();
+  return KIND_COLOR[tail] || 'var(--fg)';
+}

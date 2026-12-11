@@ -215,7 +215,7 @@ def test_bad_case_file_is_skipped(tmp_path):
 
 
 def test_evaluate_version_records_report(store):
-    from routes.selfimprove_routes import evaluate_version
+    from src.selfimprove.service import evaluate_version
     v = store.create_candidate("new")
     report = asyncio.run(evaluate_version(
         v["id"], generate=_gen({"new": "Canberra", "": "Canberra"}), judge=None))

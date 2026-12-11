@@ -5,9 +5,9 @@ These share upstream's ``Base`` and engine, but they are created by
 has to know about them.
 """
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
 
-from core.database import Base, TimestampMixin, engine
+from core.database import Base, TimestampMixin, engine, utcnow_naive
 
 
 class InstructionTrack(TimestampMixin, Base):
@@ -42,7 +42,36 @@ class InstructionVersion(TimestampMixin, Base):
     eval_json = Column(Text, nullable=True)                # last eval report (JSON)
 
 
-FORK_TABLES = [InstructionTrack.__table__, InstructionVersion.__table__]
+class MessageFeedback(TimestampMixin, Base):
+    """Thumbs up/down (+ optional note) on one assistant message, per user."""
+
+    __tablename__ = "fork_message_feedback"
+
+    id = Column(String, primary_key=True)
+    message_id = Column(String, nullable=False, index=True)
+    session_id = Column(String, nullable=True, index=True)
+    owner = Column(String, nullable=False, default="", index=True)
+    rating = Column(Integer, nullable=False)              # +1 / -1
+    note = Column(Text, nullable=False, default="")
+    # Set once a rewrite cycle has used this item, so it is not reused.
+    consumed_by = Column(String, nullable=True, index=True)
+
+
+class ActivityEvent(Base):
+    """Append-only log of what the self-improvement system did and why."""
+
+    __tablename__ = "fork_activity"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    created_at = Column(DateTime, default=utcnow_naive, nullable=False, index=True)
+    kind = Column(String, nullable=False, index=True)     # e.g. rewrite.promoted
+    ref_id = Column(String, nullable=True, index=True)
+    summary = Column(Text, nullable=False, default="")
+    detail_json = Column(Text, nullable=True)
+
+
+FORK_TABLES = [InstructionTrack.__table__, InstructionVersion.__table__,
+               MessageFeedback.__table__, ActivityEvent.__table__]
 
 
 def ensure_tables(bind=None) -> None:

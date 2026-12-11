@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  esc, evalBadge, versionActions, versionRow, shouldPromptConnect,
+  esc, evalBadge, versionActions, versionRow, shouldPromptConnect, nextRating, rateableIds, kindColor,
 } from '../static/js/selfimprove/render.js';
 
 const base = { id: 'a1', number: 2, source: 'manual', status: 'candidate', diff: '+x', rationale: '' };
@@ -50,4 +50,23 @@ test('connect prompt only for admins with zero endpoints who did not opt out', (
   assert.equal(shouldPromptConnect({ dismissed: false, status: 403, rows: null }), false);
   assert.equal(shouldPromptConnect({ dismissed: false, status: 200, rows: [{ id: 'e' }] }), false);
   assert.equal(shouldPromptConnect({ dismissed: false, status: 200, rows: null }), false);
+});
+
+test('thumbs toggle: same thumb clears, other thumb switches', () => {
+  assert.equal(nextRating(0, 1), 1);
+  assert.equal(nextRating(1, 1), 0);
+  assert.equal(nextRating(1, -1), -1);
+  assert.equal(nextRating(-1, -1), 0);
+});
+
+test('rateable ids dedupe and skip messages without a database id', () => {
+  const nodes = [{ dataset: { dbId: 'a' } }, { dataset: {} }, { dataset: { dbId: 'a' } }, { dataset: { dbId: 'b' } }, null];
+  assert.deepEqual(rateableIds(nodes), ['a', 'b']);
+});
+
+test('activity colours follow the outcome', () => {
+  assert.equal(kindColor('rewrite.promoted'), 'var(--green)');
+  assert.equal(kindColor('queue.item.failed'), 'var(--red)');
+  assert.equal(kindColor('rewrite.candidate'), 'var(--fg)');
+  assert.equal(kindColor(undefined), 'var(--fg)');
 });

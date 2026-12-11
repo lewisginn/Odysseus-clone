@@ -41,8 +41,13 @@ HARNESS = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
 <form id="chat-form"></form><textarea id="message"></textarea>
 <button id="user-bar-settings">settings</button>
 <div id="tool-selfimprove-btn">Self-Improve</div>
+<div id="chat-history">
+  <div class="msg msg-ai" data-db-id="m1"><div class="msg-footer"><span class="msg-actions"></span></div></div>
+  <div class="msg msg-user"><div class="msg-footer"><span class="msg-actions"></span></div></div>
+</div>
 <script type="module" src="/static/js/selfimprove/panel.js"></script>
 <script type="module" src="/static/js/selfimprove/firstRun.js"></script>
+<script type="module" src="/static/js/selfimprove/feedback.js"></script>
 </body></html>"""
 
 
@@ -72,6 +77,12 @@ const HARNESS = process.argv[2];
     if (url.pathname === '/api/model-endpoints') {
       return route.fulfill({ status: state.endpoints.status, contentType: 'application/json',
                              body: JSON.stringify(state.endpoints.body) });
+    }
+    if (url.pathname === '/api/selfimprove/feedback/ratings') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ratings: state.ratings || {} }) });
+    }
+    if (url.pathname === '/api/selfimprove/activity') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: state.events || [] }) });
     }
     if (url.pathname === '/api/selfimprove/instructions' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.instructions) });
@@ -176,3 +187,74 @@ def test_panel_lists_versions_and_promotes_passing_candidate():
     promote = [c for c in out["calls"] if c["path"].endswith("/v2/promote")]
     assert promote and json.loads(promote[0]["body"]) == {"force": False}
     assert out["closed"] is True
+
+
+INSTRUCTIONS_STATE = r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.instructions = {
+      track: { name: 'assistant', pinned: false, enabled: true, live_version_id: null },
+      evals_running: [], rewrite_running: false,
+      feedback: { pending_up: 2, pending_down: 3 }, versions: [],
+    };
+"""
+
+
+def test_thumbs_appear_only_on_assistant_messages_and_post_ratings():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.ratings = { m1: 1 };
+    await page.goto('http://fork.test/');
+    await page.waitForSelector('[data-db-id="m1"] .si-fb');
+    result.count = await page.$$eval('.si-fb', b => b.length);
+    result.userThumbs = await page.$$eval('.msg-user .si-fb', b => b.length);
+    result.upPressed = await page.getAttribute('[data-db-id="m1"] .si-fb[data-rating="1"]', 'aria-pressed');
+    // thumbs down asks for an optional note; Enter submits it
+    await page.click('[data-db-id="m1"] .si-fb[data-rating="-1"]');
+    await page.fill('.si-fb-note input', 'too long');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(200);
+    result.downPressed = await page.getAttribute('[data-db-id="m1"] .si-fb[data-rating="-1"]', 'aria-pressed');
+    // clicking the active thumb clears the rating
+    await page.click('[data-db-id="m1"] .si-fb[data-rating="-1"]');
+    await page.waitForTimeout(200);
+    // a message streamed in later gets buttons too
+    await page.evaluate(() => {
+      const d = document.createElement('div');
+      d.className = 'msg msg-ai'; d.dataset.dbId = 'm2';
+      d.innerHTML = '<div class="msg-footer"><span class="msg-actions"></span></div>';
+      document.getElementById('chat-history').appendChild(d);
+    });
+    await page.waitForSelector('[data-db-id="m2"] .si-fb');
+    """)
+    assert out["count"] == 2
+    assert out["userThumbs"] == 0
+    assert out["upPressed"] == "true"
+    assert out["downPressed"] == "true"
+    posts = [json.loads(c["body"]) for c in out["calls"]
+             if c["path"] == "/api/selfimprove/feedback" and c["method"] == "POST"]
+    assert posts == [{"message_id": "m1", "rating": -1, "note": "too long"},
+                     {"message_id": "m1", "rating": 0, "note": ""}]
+
+
+def test_rewrite_button_and_activity_tab():
+    out = _run(INSTRUCTIONS_STATE + r"""
+    state.events = [
+      { id: 2, kind: 'rewrite.promoted', summary: 'v2 passed evals and is now live', created_at: '2026-12-11T07:00:00' },
+      { id: 1, kind: 'rewrite.rejected', summary: '<b>v1</b> failed evals', created_at: '2026-12-11T06:00:00' },
+    ];
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.waitForSelector('#si-feedback-counts');
+    result.counts = await page.textContent('#si-feedback-counts');
+    await page.click('button[data-act="rewrite"]');
+    await page.waitForTimeout(200);
+    await page.click('button[data-tab="activity"]');
+    await page.waitForSelector('.si-event');
+    result.events = await page.$$eval('.si-event', e => e.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+    result.injected = await page.$$eval('.si-event b', b => b.length);
+    """)
+    assert "3 down, 2 up" in out["counts"]
+    assert any(c["path"] == "/api/selfimprove/instructions/rewrite" and c["method"] == "POST"
+               for c in out["calls"])
+    assert "rewrite.promoted" in out["events"][0]
+    assert out["injected"] == 0  # summaries are escaped

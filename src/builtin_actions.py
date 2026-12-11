@@ -3583,3 +3583,7 @@ BUILTIN_ACTION_INFO = {
     "audit_skills": "Audit unaudited skills after enough new skills are added: test, narrow metadata, self-edit/retry, optional teacher rewrite, tag duplicates/trivial skills, and publish/draft using the auto-approve threshold.",
     "check_email_urgency": "Scan unread emails hourly, tag urgent/reply-soon/newsletter/marketing/spam, and send a reminder when a new email needs a fast reply.",
 }
+
+# Fork: self-improvement actions (FORK_NOTES.md).
+from src.selfimprove.actions import register as _register_selfimprove_actions  # noqa: E402
+_register_selfimprove_actions(BUILTIN_ACTIONS, BUILTIN_ACTION_INFO)

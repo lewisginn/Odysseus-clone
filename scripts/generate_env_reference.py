@@ -464,6 +464,12 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "Model id for the fork's background self-improvement worker. Unset uses "
         "the shared background-task model chain.",
     ),
+    "ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE": (
+        "Model routing and providers", USER,
+        "Whether a feedback-driven instruction rewrite that passes the fork's evals "
+        "goes live automatically. Defaults to on; 0 leaves it as a candidate for you "
+        "to promote. A pinned instruction track always blocks automatic promotion.",
+    ),
     "ODYSSEUS_FIRST_TOKEN_TIMEOUT": (
         "Model routing and providers", USER,
         "Seconds to wait for the first streamed token from a local endpoint before "

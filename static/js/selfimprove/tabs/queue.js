@@ -27,10 +27,10 @@ export async function render(el, ctx) {
     </div>
     ${sandboxLine(data.sandbox)}
     <div id="si-status" class="si-status"></div>
-    <div style="display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;flex:1">
+    <div class="si-scroll si-gap-3">
       ${integrationPanel(integ, diff)}
       ${items.length ? items.map((p, i) => queueRow(p, i, items.length)).join('') : '<div class="si-faint">Nothing queued. Approve proposals to add them.</div>'}
-      ${data.history.length ? `<div style="margin-top:10px;opacity:.8"><strong>Finished</strong></div>${data.history.map(p => proposalCard(p, false)).join('')}` : ''}
+      ${data.history.length ? `<div class="si-heading si-subtle"><strong>Finished</strong></div>${data.history.map(p => proposalCard(p, false)).join('')}` : ''}
     </div>`;
   if (items.some(p => p.status === 'running') || data.runner_busy) ctx.pollSoon(4000);
 }

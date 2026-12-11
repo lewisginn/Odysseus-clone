@@ -19,8 +19,10 @@
   --ui-border-width: 1px;
 }
 
-#selfimprove-modal .memory-modal-content,
+#selfimprove-modal .si-modal-content,
 #fork-connect-model-card { font-family: var(--ui-font); }
+#selfimprove-modal .si-modal-content { width: min(820px, 95vw); height: min(82vh, 860px); display: flex; flex-direction: column; }
+#selfimprove-modal .si-modal-body { display: flex; flex-direction: column; gap: var(--ui-space-4); overflow: hidden; flex: 1; min-height: 0; }
 
 /* layout */
 .si-row { display: flex; gap: var(--ui-space-4); align-items: center; flex-wrap: wrap; }
@@ -29,6 +31,13 @@
 .si-scroll { display: flex; flex-direction: column; gap: var(--ui-space-4); overflow: auto; min-height: 0; flex: 1; }
 .si-spacer { flex: 1; }
 .si-grid-form { display: grid; gap: var(--ui-space-3); max-width: 560px; }
+.si-nowrap-row { flex-wrap: nowrap; }
+.si-grow { flex: 1; min-width: 220px; }
+.si-index { width: 2em; }
+/* gap overrides for .si-row / .si-scroll (after them, so they win) */
+.si-gap-2 { gap: var(--ui-space-2); }
+.si-gap-3 { gap: var(--ui-space-3); }
+.si-gap-5 { gap: var(--ui-space-5); }
 
 /* surfaces */
 .si-card {
@@ -65,6 +74,10 @@
 .si-status { min-height: 1.2em; }
 .si-muted { opacity: .7; }
 .si-faint { opacity: .6; }
+.si-subtle { opacity: .8; }
+.si-dim { opacity: .75; }
+.si-soft { opacity: .85; }
+.si-heading { margin-top: var(--ui-space-3); }
 .si-ok { color: var(--green); }
 .si-bad { color: var(--red); }
 .si-warn { color: var(--warn); }
@@ -98,3 +111,13 @@
 #selfimprove-modal details.si-job[open] > summary::before { content: "▾"; }
 #selfimprove-modal details.si-job[open] > summary { margin-bottom: var(--ui-space-3); }
 #selfimprove-modal #si-jobs { gap: var(--ui-space-2); }
+
+/* proposals, gates, activity */
+.si-proposal-detail { flex-direction: column; gap: var(--ui-space-3); }
+.si-gate { margin-top: var(--ui-space-2); }
+.si-event {
+  display: flex; gap: var(--ui-space-4);
+  border-bottom: var(--ui-border-width) solid var(--border);
+  padding: var(--ui-space-2) 0;
+}
+.si-field-auto { width: auto; }

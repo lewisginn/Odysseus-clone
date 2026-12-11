@@ -285,3 +285,29 @@ test('lastCallText and jobRow report how a job last went', () => {
   assert.match(row, /&lt;x&gt;/);
   assert.doesNotMatch(jobRow('evals', { source: 'default', last_call: { ok: true, at: 1 } }), /<details[^>]* open/);
 });
+
+test('tone maps colour tokens to theme classes', async () => {
+  const { tone } = await import('../static/js/selfimprove/render.js');
+  assert.equal(tone('var(--green)'), 'si-ok');
+  assert.equal(tone('var(--red)'), 'si-bad');
+  assert.equal(tone('var(--warn)'), 'si-warn');
+  assert.equal(tone('var(--fg)'), '');
+  assert.equal(tone(undefined), '');
+});
+
+test('fork UI modules emit classes, not inline styles (theme tokens reach everything)', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../static/js/selfimprove/', import.meta.url);
+  const files = [...readdirSync(dir).filter(f => f.endsWith('.js')).map(f => new URL(f, dir)),
+                 ...readdirSync(new URL('tabs/', dir)).map(f => new URL(`tabs/${f}`, dir))];
+  const offenders = [];
+  for (const f of files) {
+    readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+      // Only show/hide state may be inline; everything visual lives in selfimprove.css.
+      for (const m of line.matchAll(/style="([^"]*)"/g)) {
+        if (!/^display:\$\{[^}]*\}$/.test(m[1])) offenders.push(`${f.pathname.split('/').slice(-2).join('/')}:${i + 1}`);
+      }
+    });
+  }
+  assert.deepEqual(offenders, []);
+});

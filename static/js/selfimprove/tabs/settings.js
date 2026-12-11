@@ -33,9 +33,9 @@ export async function render(el) {
   const mine = bg.source === 'settings';
   const look = appearance.load();
   el.innerHTML = `
-    <div style="display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:0;flex:1">
+    <div class="si-scroll si-gap-5">
       <div><strong>Background model</strong></div>
-      <div style="opacity:.9">Evals, instruction rewrites, research and the queue run on this model. Point it at a
+      <div class="si-soft">Evals, instruction rewrites, research and the queue run on this model. Point it at a
         lighter model or a second machine to keep your chat model free. If it is unreachable, background work
         falls back to your normal models.</div>
       <div id="si-bg-current">${sourceText(bg)}</div>
@@ -45,7 +45,7 @@ export async function render(el) {
           <input name="endpoint_url" placeholder="http://192.168.1.50:11434/v1" class="si-field" value="${esc(mine ? bg.endpoint_url : '')}"></label>
         <label>Model
           <input name="model" placeholder="the model name as that server lists it" class="si-field" value="${esc(mine ? bg.model : '')}"></label>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <div class="si-row si-gap-3">
           <button type="button" class="memory-toolbar-btn" data-act="bg-test">Test</button>
           <button type="button" class="memory-toolbar-btn" data-act="bg-save">Save</button>
           ${mine ? '<button type="button" class="memory-toolbar-btn" data-act="bg-clear">Clear</button>' : ''}
@@ -55,17 +55,17 @@ export async function render(el) {
       ${Object.keys(jobs).length ? `<div class="si-muted">Per job (optional): give one job its own model, e.g. a stronger
         coder for the queue implementer and a small fast model for research.</div>
       <div id="si-jobs" class="si-col">${Object.entries(jobs).map(([j, c]) => jobRow(j, c)).join('')}</div>` : ''}
-      <div style="margin-top:6px"><strong>Research</strong></div>
+      <div class="si-heading"><strong>Research</strong></div>
       <label class="si-row"><input type="checkbox" data-act="research-fetch"${(settings.research || {}).fetch_pages ? ' checked' : ''}>
         Read the top result pages, not only search snippets</label>
       <div class="si-muted">Better proposals, at the cost of up to 6 page downloads per run. Pages are fetched read-only from
         public addresses, size-capped, and given to the model as untrusted text.</div>
-      <div style="margin-top:6px"><strong>Automation</strong></div>
-      <div style="opacity:.9">Scheduled tasks that run self-improvement while you are away. They appear in Tasks
+      <div class="si-heading"><strong>Automation</strong></div>
+      <div class="si-soft">Scheduled tasks that run self-improvement while you are away. They appear in Tasks
         like any other, and nothing they do changes the app without your approval.</div>
       ${tasks === null ? '<div class="si-warn">Could not load Tasks.</div>'
         : AUTOMATIONS.map(a => automationRow(a, byAction[a.action])).join('')}
-      <div style="margin-top:6px"><strong>Appearance</strong></div>
+      <div class="si-heading"><strong>Appearance</strong></div>
       <div class="si-muted">Shape and spacing of the Self-Improve UI. Colours follow your Odysseus theme.</div>
       <form id="si-look-form" class="si-grid-form">
         ${presets.length ? `<label>Preset

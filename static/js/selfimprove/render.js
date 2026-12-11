@@ -7,6 +7,12 @@ export function esc(s) {
   }[c]));
 }
 
+// The class for a colour token, so markup carries classes and the theme
+// (static/css/selfimprove.css) decides what they look like.
+export function tone(color) {
+  return { 'var(--green)': 'si-ok', 'var(--red)': 'si-bad', 'var(--warn)': 'si-warn' }[color] || '';
+}
+
 export function evalBadge(ev) {
   if (!ev) return '<span class="si-faint">not evaluated</span>';
   const s = ev.summary || {};
@@ -15,7 +21,7 @@ export function evalBadge(ev) {
     ? `${s.cases ?? 0} cases, ${s.candidate_failed_checks ?? 0} failed checks`
     : (ev.reasons || []).join('; ');
   const warn = (ev.warnings || []).length ? `<span class="si-warn"> · ${esc(ev.warnings.join('; '))}</span>` : '';
-  return `<span style="color:${color}">${ev.passed ? 'eval passed' : 'eval failed'}</span>`
+  return `<span class="${tone(color)}">${ev.passed ? 'eval passed' : 'eval failed'}</span>`
     + `<span class="si-muted"> · ${esc(detail)}</span>${warn}`;
 }
 
@@ -49,11 +55,11 @@ export function versionRow(v, running = false, diffOpen = false) {
     <div class="si-version si-card" data-version="${esc(v.id)}">
       <div class="si-row-baseline">
         <strong>v${Number(v.number) || 0}</strong>
-        <span style="color:${statusColor}">${v.is_live ? 'live' : esc(v.status)}</span>
+        <span class="${tone(statusColor)}">${v.is_live ? 'live' : esc(v.status)}</span>
         <span class="si-muted">${esc(v.source)} · ${esc(when)}</span>
         <span class="si-spacer"></span>${buttons.join('')}
       </div>
-      ${v.rationale ? `<div style="opacity:.85">${esc(v.rationale)}</div>` : ''}
+      ${v.rationale ? `<div class="si-soft">${esc(v.rationale)}</div>` : ''}
       ${v.status === 'candidate' || v.eval ? `<div>${evalBadge(v.eval)}</div>` : ''}
       <pre data-diff="${esc(v.id)}" class="si-pre si-pre-diff" style="display:${diffOpen ? 'block' : 'none'}">${esc(v.diff || '(no change)')}</pre>
     </div>`;
@@ -129,14 +135,14 @@ export function proposalCard(p, expanded = false) {
       ? `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a></li>`
       : `<li>${esc(title)}</li>`;
   }).join('');
-  const result = p.result ? `<div style="color:${p.result.ok ? 'var(--green)' : 'var(--red)'}">`
+  const result = p.result ? `<div class="${p.result.ok ? 'si-ok' : 'si-bad'}">`
     + (p.result.ok ? `Merged${p.result.commit ? ` as <code>${esc(String(p.result.commit).slice(0, 10))}</code>` : ''}`
       : `Failed: ${esc(p.result.reason || p.result.summary || '')}`) + '</div>' : '';
   return `
     <div class="si-proposal si-card" data-proposal="${esc(p.id)}">
       <div class="si-row-baseline">
         <strong>${esc(p.title)}</strong>
-        <span style="color:${STATUS_COLOR[p.status] || 'var(--fg)'}">${esc(p.status)}</span>
+        <span class="${tone(STATUS_COLOR[p.status])}">${esc(p.status)}</span>
         <span class="si-muted">${esc(p.kind)} · effort ${esc(p.effort)} · ${esc(p.source)}</span>
         <span class="si-spacer"></span>
         <button class="memory-toolbar-btn" data-act="p-toggle" data-id="${esc(p.id)}">${expanded ? 'Hide plan' : 'Plan'}</button>
@@ -144,12 +150,12 @@ export function proposalCard(p, expanded = false) {
       </div>
       ${p.summary ? `<div class="si-prewrap">${esc(p.summary)}</div>` : ''}
       ${result}
-      <div class="si-proposal-detail" style="display:${expanded ? 'flex' : 'none'};flex-direction:column;gap:6px">
+      <div class="si-proposal-detail" style="display:${expanded ? 'flex' : 'none'}">
         <div><strong>Plan</strong><pre class="si-pre">${esc(p.plan || '(none)')}</pre></div>
         <div><strong>Files</strong><ul class="si-list">${(p.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('') || '<li>(none)</li>'}</ul></div>
         ${p.risks ? `<div><strong>Risks</strong><div class="si-prewrap">${esc(p.risks)}</div></div>` : ''}
         ${sources ? `<div><strong>Sources</strong><ul class="si-list">${sources}</ul></div>` : ''}
-        ${p.branch ? `<div style="opacity:.8">Branch: <code>${esc(p.branch)}</code></div>` : ''}
+        ${p.branch ? `<div class="si-subtle">Branch: <code>${esc(p.branch)}</code></div>` : ''}
         ${gateList(p.result)}
       </div>
     </div>`;
@@ -169,13 +175,13 @@ export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core'])
       <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/fork_skills/dev/my-skill/SKILL.md)" class="si-field">${esc((p.files || []).join('\n'))}</textarea>
       <textarea name="risks" rows="2" placeholder="Risks" class="si-field">${esc(p.risks || '')}</textarea>
       <div class="si-row">
-        <label>Kind <select name="kind" class="si-field" style="width:auto">${opt(kinds, p.kind || 'skill')}</select></label>
-        <label>Effort <select name="effort" class="si-field" style="width:auto">${opt(['S', 'M', 'L'], p.effort || 'M')}</select></label>
+        <label>Kind <select name="kind" class="si-field si-field-auto">${opt(kinds, p.kind || 'skill')}</select></label>
+        <label>Effort <select name="effort" class="si-field si-field-auto">${opt(['S', 'M', 'L'], p.effort || 'M')}</select></label>
         <span class="si-spacer"></span>
         <button type="button" class="memory-toolbar-btn" data-act="p-cancel">Cancel</button>
         <button type="button" class="memory-toolbar-btn active" data-act="p-save" data-id="${esc(p.id || '')}">${p.id ? 'Save' : 'Create'}</button>
       </div>
-      ${p.id && p.status && p.status !== 'pending' ? '<div style="opacity:.75">Saving sends this back to pending: it must be approved again.</div>' : ''}
+      ${p.id && p.status && p.status !== 'pending' ? '<div class="si-dim">Saving sends this back to pending: it must be approved again.</div>' : ''}
     </form>`;
 }
 
@@ -183,9 +189,9 @@ export function queueRow(p, index, total) {
   const running = p.status === 'running';
   return `
     <div class="si-queue-item si-card si-card-row" data-proposal="${esc(p.id)}">
-      <span style="opacity:.6;width:2em">${index + 1}.</span>
+      <span class="si-faint si-index">${index + 1}.</span>
       <strong class="si-spacer">${esc(p.title)}</strong>
-      <span style="color:${running ? 'var(--warn)' : (p.held ? 'var(--red)' : 'var(--fg)')}">${running ? 'running' : (p.held ? 'held' : 'queued')}</span>
+      <span class="${running ? 'si-warn' : (p.held ? 'si-bad' : '')}">${running ? 'running' : (p.held ? 'held' : 'queued')}</span>
       ${running ? '' : `
         <button class="memory-toolbar-btn" data-act="q-up" data-id="${esc(p.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">Up</button>
         <button class="memory-toolbar-btn" data-act="q-down" data-id="${esc(p.id)}" ${index === total - 1 ? 'disabled' : ''} aria-label="Move down">Down</button>
@@ -210,16 +216,16 @@ export function gateList(result) {
     if (d == null || d === '' || d === 'ok') return '';
     if (Array.isArray(d)) return `<ul class="si-list">${d.map(x => `<li class="si-prewrap">${esc(x)}</li>`).join('')}</ul>`;
     if (typeof d === 'object') {
-      const head = d.targets ? `<div style="opacity:.8">${esc(d.targets.length)} test file(s)</div>` : '';
+      const head = d.targets ? `<div class="si-subtle">${esc(d.targets.length)} test file(s)</div>` : '';
       const body = d.output || (d.reasons && d.reasons.join('\n')) || d.summary;
       return head + (body ? `<pre class="si-pre si-pre-scroll">${esc(typeof body === 'string' ? body : JSON.stringify(body))}</pre>` : '');
     }
-    return `<div style="opacity:.8">${esc(d)}</div>`;
+    return `<div class="si-subtle">${esc(d)}</div>`;
   };
   return `<div class="si-gates"><strong>Gates</strong>${gates.map(g => `
-    <div class="si-gate" data-gate="${esc(g.name)}" style="margin-top:4px">
-      <span style="color:${g.ok ? 'var(--green)' : 'var(--red)'}">${g.ok ? '✓' : '✗'}</span> ${esc(g.name)}${detail(g.detail)}
-    </div>`).join('')}${result.seconds != null ? `<div style="opacity:.6;margin-top:4px">${esc(result.seconds)}s</div>` : ''}</div>`;
+    <div class="si-gate" data-gate="${esc(g.name)}">
+      <span class="${g.ok ? 'si-ok' : 'si-bad'}">${g.ok ? '✓' : '✗'}</span> ${esc(g.name)}${detail(g.detail)}
+    </div>`).join('')}${result.seconds != null ? `<div class="si-faint si-gate">${esc(result.seconds)}s</div>` : ''}</div>`;
 }
 
 // Automation presets for Settings: which scheduled tasks to offer. Times are
@@ -260,8 +266,8 @@ export function automationRow(a, t) {
     : `<button class="memory-toolbar-btn" data-act="auto-add" data-id="${esc(a.action)}" title="Schedule ${esc(a.describe)}">Schedule ${esc(a.describe)}</button>`;
   return `
     <div class="si-automation si-card si-card-row" data-action="${esc(a.action)}">
-      <div style="flex:1;min-width:220px"><strong>${esc(a.label)}</strong><div style="opacity:.75">${esc(a.note)}</div></div>
-      <span class="si-automation-state" style="opacity:.85">${esc(scheduleText(t))}</span>
+      <div class="si-grow"><strong>${esc(a.label)}</strong><div class="si-dim">${esc(a.note)}</div></div>
+      <span class="si-automation-state si-soft">${esc(scheduleText(t))}</span>
       ${btns}
     </div>`;
 }
@@ -284,7 +290,7 @@ export function integrationPanel(st, diff = null) {
     <div class="si-integration si-card si-card-ok">
       <div class="si-row">
         <strong>Ready to merge into ${esc(st.current || 'your branch')}</strong>
-        <span style="opacity:.75">${esc(st.commits.length)} commit(s) on <code>${esc(st.branch)}</code></span>
+        <span class="si-dim">${esc(st.commits.length)} commit(s) on <code>${esc(st.branch)}</code></span>
         <span class="si-spacer"></span>
         <button type="button" class="memory-toolbar-btn" data-act="ig-diff">${diff === null ? 'Review diff' : 'Hide diff'}</button>
         <button type="button" class="memory-toolbar-btn active" data-act="ig-merge" data-id="${esc(head || '')}" ${canMerge ? '' : 'disabled'}>Merge</button>

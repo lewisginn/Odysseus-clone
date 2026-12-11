@@ -33,7 +33,7 @@ export async function render(el, ctx) {
   const filters = ['pending', 'approved', 'rejected', 'all'].map(f =>
     `<button class="memory-toolbar-btn ${f === filter ? 'active' : ''}" data-act="p-filter" data-id="${f}">${f}</button>`).join('');
   el.innerHTML = `
-    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+    <div class="si-row si-gap-3">
       ${filters}
       <span class="si-spacer"></span>
       <input id="si-research-focus" placeholder="Research focus (optional)" maxlength="300" aria-label="Research focus" class="si-field si-field-sm" value="${esc(el.querySelector('#si-research-focus')?.value || '')}">

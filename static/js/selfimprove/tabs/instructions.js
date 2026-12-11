@@ -25,14 +25,14 @@ export async function render(el, ctx) {
       ${live ? '<button class="memory-toolbar-btn danger" data-act="baseline">Roll back to baseline</button>' : ''}
     </div>
     <div class="si-row">
-      <span id="si-feedback-counts" style="opacity:.85">New feedback: ${Number(fb.pending_down) || 0} down, ${Number(fb.pending_up) || 0} up</span>
+      <span id="si-feedback-counts" class="si-soft">New feedback: ${Number(fb.pending_down) || 0} down, ${Number(fb.pending_up) || 0} up</span>
       <span class="si-spacer"></span>
       ${rewriting ? '<span class="si-muted">rewriting…</span>'
         : '<button class="memory-toolbar-btn" data-act="rewrite" title="Draft a revision from new feedback, evaluate it, and promote only if it passes">Rewrite from feedback now</button>'}
     </div>
     <textarea id="si-text" rows="7" spellcheck="false" placeholder="Instructions injected ahead of every chat and agent turn"
       class="si-field si-textarea"></textarea>
-    <div style="display:flex;gap:8px">
+    <div class="si-row si-nowrap-row">
       <input id="si-rationale" placeholder="Why this change?" maxlength="4000"
         class="si-field si-spacer">
       <button class="memory-toolbar-btn" data-act="candidate">Save as candidate</button>

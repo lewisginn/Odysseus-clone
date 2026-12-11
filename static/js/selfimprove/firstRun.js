@@ -29,19 +29,19 @@ function showCard() {
   card.setAttribute('aria-label', 'Connect a model');
   card.className = 'si-connect-card';
   card.innerHTML = `
-    <div style="display:flex;align-items:center;gap:8px">
+    <div class="si-row si-nowrap-row">
       <strong>Connect a model to get started</strong>
       <span class="si-spacer"></span>
       <button class="close-btn" data-act="dismiss" aria-label="Dismiss">✖</button>
     </div>
     <div>No model is connected. Odysseus does not pick one for you: use any local server or API provider.</div>
     <div class="si-card">
-      <div style="font-weight:600;margin-bottom:4px">Ollama (local)</div>
+      <strong>Ollama (local)</strong>
       <div>Start Ollama, then add this endpoint:</div>
-      <pre style="margin:4px 0 0"><code>http://localhost:11434/v1</code></pre>
-      <div style="opacity:.75;margin-top:4px">In Docker use http://host.docker.internal:11434/v1</div>
+      <pre class="si-pre"><code>http://localhost:11434/v1</code></pre>
+      <div class="si-dim">In Docker use http://host.docker.internal:11434/v1</div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="si-row">
       <button class="memory-toolbar-btn active" data-act="setup">Open setup guide</button>
       <button class="memory-toolbar-btn" data-act="settings">Settings → Add Models</button>
       <span class="si-spacer"></span>

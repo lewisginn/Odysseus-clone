@@ -96,14 +96,14 @@ export function open(tabId) {
   modal.className = 'modal';
   modal.id = MODAL_ID;
   modal.innerHTML = `
-    <div class="modal-content" style="font-family:var(--font-family, 'Fira Code', monospace);width:min(820px,95vw);height:min(82vh,860px);display:flex;flex-direction:column">
+    <div class="modal-content si-modal-content">
       <div class="modal-header">
         <h4>Self-Improve</h4>
         <span class="si-spacer"></span>
         <button class="close-btn" id="selfimprove-close" aria-label="Close">✖</button>
       </div>
       <div class="memory-tabs" role="tablist"></div>
-      <div class="modal-body" style="display:flex;flex-direction:column;gap:8px;overflow:hidden;flex:1;min-height:0"></div>
+      <div class="modal-body si-modal-body"></div>
     </div>`;
   document.body.appendChild(modal);
   renderTabs(modal);

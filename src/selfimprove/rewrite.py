@@ -29,6 +29,10 @@ from src.selfimprove.feedback import FeedbackStore, get_feedback_store
 from src.selfimprove.jsonreply import extract_object
 
 MIN_FEEDBACK_ITEMS = 3
+# The block rides along with every chat request; on a 16k-context local model a
+# long one crowds out the conversation. The prompt asks for under 300 words;
+# automatic drafts past this are refused (manual versions keep MAX_TEXT_CHARS).
+AUTO_MAX_CHARS = 4000
 MAX_FEEDBACK_ITEMS = 12
 
 Complete = Callable[[List[Dict[str, str]]], Awaitable[str]]
@@ -169,6 +173,9 @@ async def run_cycle(complete: Complete, evaluate: Evaluate, *,
         return CycleResult("no_change", "model kept the current instructions")
 
     refusal = screen_candidate(draft["instructions"])
+    if not refusal and len(draft["instructions"]) > AUTO_MAX_CHARS:
+        refusal = (f"draft is {len(draft['instructions'])} characters; automatic rewrites must stay "
+                   f"under {AUTO_MAX_CHARS} because the block is sent with every chat")
     if refusal:
         feedback.mark_consumed(ids, "refused")
         activity.log("rewrite.refused", f"Draft refused before eval: {refusal}",

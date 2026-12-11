@@ -376,3 +376,10 @@ def test_feedback_from_setting(monkeypatch):
     import src.task_action_policy as pol
     monkeypatch.setattr(pol, "owner_has_admin_task_privileges", lambda owner: owner == "boss")
     assert rewrite._trusted_rater("boss") and not rewrite._trusted_rater("guest")
+
+
+def test_cycle_refuses_bloated_automatic_draft(env):
+    _seed_feedback(env)
+    r = _run(env, _complete("- be helpful\n" * 400), _evaluate(env), auto_promote=True)
+    assert r.status == "refused" and "automatic rewrites must stay under" in r.message
+    assert env["store"].live_text() == ""

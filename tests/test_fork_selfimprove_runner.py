@@ -229,10 +229,14 @@ def test_strip_fences_and_messages():
     assert "(new file)" in msgs[1]["content"] and "EXAMPLE" in msgs[1]["content"]
 
 
-def test_config_from_env(monkeypatch):
-    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", "bad..branch")
+@pytest.mark.parametrize("branch", ["bad..branch", "-D", "--force", "a//b", "x/", "x.lock", "a/.b", "a b"])
+def test_config_rejects_unsafe_branch(monkeypatch, branch):
+    monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", branch)
     with pytest.raises(ValueError):
         RN.RunnerConfig.from_env()
+
+
+def test_config_from_env(monkeypatch):
     monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_TARGET_BRANCH", "")
     monkeypatch.setenv("ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT", "60")
     cfg = RN.RunnerConfig.from_env()

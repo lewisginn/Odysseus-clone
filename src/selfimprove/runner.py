@@ -63,7 +63,7 @@ TESTS_BY_KIND = {
 }
 MAX_TEST_FILES = 40
 _SECRET_ENV = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|COOKIE|AUTH)", re.I)
-_SAFE_BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
+_SAFE_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")   # no leading '-': not a git option
 
 
 class RunnerError(RuntimeError):
@@ -108,7 +108,9 @@ class RunnerConfig:
         )
         for k, v in over.items():
             setattr(cfg, k, v)
-        if not _SAFE_BRANCH.match(cfg.target_branch) or ".." in cfg.target_branch:
+        b = cfg.target_branch
+        if (not _SAFE_BRANCH.match(b) or ".." in b or "//" in b or b.endswith(("/", ".", ".lock"))
+                or "/." in b):
             raise ValueError(f"bad target branch {cfg.target_branch!r}")
         return cfg
 

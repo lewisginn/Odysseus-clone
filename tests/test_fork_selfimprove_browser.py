@@ -87,6 +87,14 @@ const HARNESS = process.argv[2];
     if (url.pathname === '/api/selfimprove/queue' && req.method() === 'GET') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.queue || { paused: false, items: [], history: [] }) });
     }
+    if (url.pathname === '/api/tasks' && req.method() === 'GET') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ tasks: state.tasks || [] }) });
+    }
+    if (url.pathname === '/api/tasks' && req.method() === 'POST') {
+      const b = JSON.parse(req.postData());
+      state.tasks = [...(state.tasks || []), { id: 't' + (state.tasks || []).length, status: 'active', ...b }];
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.tasks.at(-1)) });
+    }
     if (url.pathname === '/api/selfimprove/settings') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: state.bg || { source: 'default', endpoint_url: '', model: '' } }) });
     }
@@ -381,3 +389,28 @@ def test_settings_tab_background_model():
     puts = [json.loads(c["body"]) for c in out["calls"]
             if c["path"] == "/api/selfimprove/settings/bg-model" and c["method"] == "PUT"]
     assert puts == [{"endpoint_url": "http://pc2:11434/v1", "model": "qwen2.5:7b"}]
+
+
+def test_settings_tab_schedules_automation():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.tasks = [{ id: 'x1', action: 'selfimprove_rewrite', schedule: 'daily', scheduled_time: '04:00', status: 'paused' }];
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('.si-automation');
+    result.before = await page.$$eval('.si-automation-state', s => s.map(x => x.textContent));
+    await page.click('[data-act="auto-add"][data-id="selfimprove_queue"]');
+    await page.waitForFunction(() => document.querySelector('[data-action="selfimprove_queue"] .si-automation-state').textContent !== 'Not scheduled');
+    result.after = await page.textContent('[data-action="selfimprove_queue"] .si-automation-state');
+    result.status = await page.textContent('#si-status');
+    await page.click('[data-act="auto-resume"][data-id="x1"]');
+    await page.waitForTimeout(150);
+    """)
+    assert out["before"] == ["Not scheduled", "Not scheduled", "Scheduled daily at 04:00 (paused)"]
+    assert out["after"] == "Scheduled cron 0 * * * *"
+    assert "work through the approved queue" in out["status"]
+    posts = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/tasks" and c["method"] == "POST"]
+    assert posts == [{"name": "Self-Improve: run queue", "task_type": "action", "action": "selfimprove_queue",
+                      "trigger_type": "schedule", "schedule": "cron", "cron_expression": "0 * * * *"}]
+    assert any(c["path"] == "/api/tasks/x1/resume" and c["method"] == "POST" for c in out["calls"])

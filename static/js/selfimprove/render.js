@@ -214,3 +214,41 @@ export function gateList(result) {
       <span style="color:${g.ok ? 'var(--green)' : 'var(--red)'}">${g.ok ? '✓' : '✗'}</span> ${esc(g.name)}${detail(g.detail)}
     </div>`).join('')}${result.seconds != null ? `<div style="opacity:.6;margin-top:4px">${esc(result.seconds)}s</div>` : ''}</div>`;
 }
+
+// Automation presets for Settings: which scheduled tasks to offer. Times are
+// the browser's local time as upstream's Tasks page stores them.
+export const AUTOMATIONS = [
+  { action: 'selfimprove_research', name: 'Self-Improve: research', label: 'Research new improvements',
+    note: 'Read-only web search; drafts proposals for you to review.',
+    task: { schedule: 'daily', scheduled_time: '03:00' }, describe: 'daily at 03:00' },
+  { action: 'selfimprove_queue', name: 'Self-Improve: run queue', label: 'Work through the approved queue',
+    note: 'Runs approved items one at a time when you are idle.',
+    task: { schedule: 'cron', cron_expression: '0 * * * *' }, describe: 'every hour' },
+  { action: 'selfimprove_rewrite', name: 'Self-Improve: refine instructions', label: 'Refine instructions from your feedback',
+    note: 'Only when there is new thumbs up/down feedback; evaluated before going live.',
+    task: { schedule: 'daily', scheduled_time: '04:00' }, describe: 'daily at 04:00' },
+];
+
+export function automationTaskBody(a) {
+  return { name: a.name, task_type: 'action', action: a.action, trigger_type: 'schedule', ...a.task };
+}
+
+export function scheduleText(t) {
+  if (!t) return 'Not scheduled';
+  const when = t.schedule === 'cron' ? `cron ${t.cron_expression}` : `${t.schedule} at ${t.scheduled_time}`;
+  const state = t.status === 'paused' ? ' (paused)' : '';
+  return `Scheduled ${when}${state}`;
+}
+
+export function automationRow(a, t) {
+  const btns = t
+    ? `<button class="memory-toolbar-btn" data-act="auto-${t.status === 'paused' ? 'resume' : 'pause'}" data-id="${esc(t.id)}">${t.status === 'paused' ? 'Resume' : 'Pause'}</button>
+       <button class="memory-toolbar-btn" data-act="auto-remove" data-id="${esc(t.id)}">Remove</button>`
+    : `<button class="memory-toolbar-btn" data-act="auto-add" data-id="${esc(a.action)}" title="Schedule ${esc(a.describe)}">Schedule ${esc(a.describe)}</button>`;
+  return `
+    <div class="si-automation" data-action="${esc(a.action)}" style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <div style="flex:1;min-width:220px"><strong>${esc(a.label)}</strong><div style="opacity:.75">${esc(a.note)}</div></div>
+      <span class="si-automation-state" style="opacity:.85">${esc(scheduleText(t))}</span>
+      ${btns}
+    </div>`;
+}

@@ -133,3 +133,27 @@ test('proposalCard shows merge commit or failure reason', () => {
   assert.match(proposalCard({ ...base, result: { ok: true, commit: 'abcdef1234567' } }, false), /Merged as <code>abcdef1234<\/code>/);
   assert.match(proposalCard({ ...base, status: 'failed', result: { ok: false, reason: 'tests gate failed' } }, false), /Failed: tests gate failed/);
 });
+
+import { AUTOMATIONS, automationRow, automationTaskBody, scheduleText } from '../static/js/selfimprove/render.js';
+
+test('automation presets build valid task bodies', () => {
+  assert.deepEqual(AUTOMATIONS.map(a => a.action), ['selfimprove_research', 'selfimprove_queue', 'selfimprove_rewrite']);
+  for (const a of AUTOMATIONS) {
+    const b = automationTaskBody(a);
+    assert.equal(b.task_type, 'action');
+    assert.match(b.name, /^Self-Improve: /);
+    assert.equal(b.trigger_type, 'schedule');
+    assert.ok(b.schedule === 'cron' ? b.cron_expression : b.scheduled_time);
+  }
+});
+
+test('automation rows reflect task state', () => {
+  assert.equal(scheduleText(null), 'Not scheduled');
+  assert.equal(scheduleText({ schedule: 'daily', scheduled_time: '03:00', status: 'active' }), 'Scheduled daily at 03:00');
+  assert.equal(scheduleText({ schedule: 'cron', cron_expression: '0 * * * *', status: 'paused' }), 'Scheduled cron 0 * * * * (paused)');
+  const a = AUTOMATIONS[0];
+  assert.match(automationRow(a, null), /data-act="auto-add" data-id="selfimprove_research"/);
+  const row = automationRow(a, { id: 't<1>', schedule: 'daily', scheduled_time: '03:00', status: 'paused' });
+  assert.match(row, /data-act="auto-resume" data-id="t&lt;1&gt;"/);
+  assert.match(row, /data-act="auto-remove"/);
+});

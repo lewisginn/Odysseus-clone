@@ -67,3 +67,21 @@ def test_helpers():
     assert hosts_in("a https://A.example.com/x and wss://b.io:9/") == {"a.example.com", "b.io"}
     assert python_imports("import a.b\nfrom c import d\nfrom . import e") == {"a", "c"}
     assert python_imports("def (") is None
+
+
+@pytest.mark.parametrize("literal", ["/etc/passwd", "/home/lewis/.ssh/id_rsa", "C:\\\\Users\\\\lewis",
+                                     "~/.aws/credentials", "%APPDATA%\\\\x"])
+def test_paths_outside_repo_blocked_in_code(literal):
+    code = f'P = "{literal}"\n'
+    assert any("outside the repo" in x for x in check({MCP: code}))
+
+
+
+def test_outside_path_allowed_when_plan_names_it():
+    assert check({MCP: 'LOG = "/var/log/verilator.log"\n'}, plan="Tail /var/log/verilator.log") == []
+
+
+def test_home_dir_and_relative_paths():
+    assert any("home directory" in x for x in check({MCP: "from pathlib import Path\nP = Path.home()\n"}))
+    assert check({MCP: 'P = "data/fork_vcd/cache.json"\nQ = "/api/selfimprove"\n'}) == []
+    assert check({SKILL: "Logs live in /var/log on Linux."}) == []     # docs are fine

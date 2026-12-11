@@ -42,6 +42,11 @@ _INSTALL_RE = re.compile(
     re.I)
 _URL_RE = re.compile(r"\b(?:https?|wss?|ftp)://[^\s'\"<>)\]]+", re.I)
 _SHELL_RE = re.compile(r"\bos\.(?:system|popen|exec\w*|spawn\w*)\s*\(")
+# String literals that point outside the repo: absolute POSIX/Windows paths, home dirs.
+_OUTSIDE_PATH_RE = re.compile(
+    r"""["'](?:/(?:etc|root|home|Users|usr|var|bin|sbin|boot|dev|proc|sys|tmp|opt|mnt|srv)\b[^"']*"""
+    r"""|[A-Za-z]:[\\/][^"']*|~[\\/][^"']*|%(?:USERPROFILE|APPDATA|LOCALAPPDATA)%[^"']*)["']""")
+_EXPANDUSER_RE = re.compile(r"\b(?:expanduser|Path\.home)\s*\(")
 
 
 def _norm(text: str) -> str:
@@ -128,6 +133,12 @@ def check_change(*, approved_files: Iterable[str], changed: Iterable[str],
             for host in sorted(hosts_in(text)):
                 if not _host_allowed(host, plan_hosts):
                     violations.append(f"{path}: contacts {host}, which the plan does not name")
+            for m in _OUTSIDE_PATH_RE.finditer(text):
+                literal = m.group(0)[1:-1]
+                if _norm(literal) not in plan_n:
+                    violations.append(f"{path}: uses a path outside the repo ({literal[:80]!r})")
+            if _EXPANDUSER_RE.search(text) and "home directory" not in plan_n:
+                violations.append(f"{path}: reaches into the home directory, which the plan does not mention")
             if _SHELL_RE.search(text) and "subprocess" not in plan_n and "shell" not in plan_n:
                 violations.append(f"{path}: runs shell commands, which the plan does not mention")
         if suffix != ".py":

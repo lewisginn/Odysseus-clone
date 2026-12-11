@@ -508,6 +508,11 @@ VARIABLE_NOTES: dict[str, tuple[str, str, str]] = {
         "Image for the docker sandbox. Defaults to odysseus-selfimprove-sandbox:latest, "
         "which the build script creates.",
     ),
+    "ODYSSEUS_SELFIMPROVE_FEEDBACK_FROM": (
+        "Model routing and providers", USER,
+        "Whose thumbs up/down ratings may rewrite the shared assistant instructions: "
+        "admins (default) or all. Other users' ratings are set aside.",
+    ),
     "ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE": (
         "Model routing and providers", USER,
         "Whether a feedback-driven instruction rewrite that passes the fork's evals "

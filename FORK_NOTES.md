@@ -178,6 +178,7 @@ Then add `ODYSSEUS_SELFIMPROVE_SANDBOX=docker` to `.env` and restart. Rebuild th
 | `ODYSSEUS_OLLAMA_NUM_CTX` | 0 (off) | Context cap for local Ollama. Match `OLLAMA_CONTEXT_LENGTH`. |
 | `ODYSSEUS_BG_ENDPOINT` + `ODYSSEUS_BG_MODEL` | unset | Background model and host. Settings → Background model overrides both. |
 | `ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE` | 1 | `0` leaves passing feedback rewrites as candidates |
+| `ODYSSEUS_SELFIMPROVE_FEEDBACK_FROM` | admins | Whose ratings may rewrite the shared instructions; `all` admits every user's |
 | `ODYSSEUS_SELFIMPROVE_TARGET_BRANCH` | `selfimprove/integration` | Where passing items merge. It must not be checked out. |
 | `ODYSSEUS_SELFIMPROVE_WORKTREE_DIR` | `<data>/selfimprove/wt` | Per-item worktrees. Keep it short on Windows. |
 | `ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT` / `_TEST_TIMEOUT` | 1800 / 900 | Seconds per item, and per test gate |

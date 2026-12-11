@@ -103,7 +103,7 @@ class FeedbackStore:
                           .order_by(ChatMessage.timestamp.desc())
                           .first())
                 out.append({
-                    "id": r.id, "rating": r.rating, "note": r.note,
+                    "id": r.id, "rating": r.rating, "note": r.note, "owner": r.owner or "",
                     "prompt": (prompt.content if prompt else "")[:EXCERPT_CHARS],
                     "reply": (msg.content or "")[:EXCERPT_CHARS],
                     "created_at": r.created_at.isoformat() if r.created_at else None,

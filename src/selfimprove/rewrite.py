@@ -60,6 +60,18 @@ _SYSTEM = (
 )
 
 
+def feedback_from_all_users() -> bool:
+    """Whose ratings may rewrite the shared instructions: admins (default) or everyone."""
+    return os.getenv("ODYSSEUS_SELFIMPROVE_FEEDBACK_FROM", "admins").strip().lower() == "all"
+
+
+def _trusted_rater(owner: str) -> bool:
+    if feedback_from_all_users():
+        return True
+    from src.task_action_policy import owner_has_admin_task_privileges
+    return owner_has_admin_task_privileges(owner or None)
+
+
 def auto_promote_enabled() -> bool:
     return (os.getenv("ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE", "1").strip().lower()
             not in {"0", "false", "no", "off"})
@@ -122,12 +134,20 @@ async def run_cycle(complete: Complete, evaluate: Evaluate, *,
                     feedback: Optional[FeedbackStore] = None,
                     track: str = DEFAULT_TRACK,
                     min_items: int = MIN_FEEDBACK_ITEMS,
-                    auto_promote: Optional[bool] = None) -> CycleResult:
+                    auto_promote: Optional[bool] = None,
+                    trusted: Optional[Callable[[str], bool]] = None) -> CycleResult:
     store = store or get_store()
     feedback = feedback or get_feedback_store()
     auto_promote = auto_promote_enabled() if auto_promote is None else auto_promote
+    trusted = trusted or _trusted_rater
 
     items = feedback.pending(limit=MAX_FEEDBACK_ITEMS)
+    # The instruction layer is shared, so by default only admins' ratings may
+    # reshape it; others are set aside (still visible as consumed "not_admin").
+    ignored = [i["id"] for i in items if not trusted(i.get("owner", ""))]
+    if ignored:
+        feedback.mark_consumed(ignored, "not_admin")
+        items = [i for i in items if i["id"] not in set(ignored)]
     actionable = [i for i in items if i["rating"] < 0 or i.get("note")]
     if len(items) < min_items or not actionable:
         return CycleResult("skipped", f"not enough feedback yet ({len(items)} pending, "

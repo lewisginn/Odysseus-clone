@@ -21,7 +21,7 @@ described as a switch that turns something off, the read rejects `0`, `false`,
 `no` and `off` and treats everything else as on. The `Default` column is the
 value the code falls back to when the variable is unset, quoted from the source.
 
-The source tree reads **132** `ODYSSEUS_*` variables: 96 an operator may want to set, and 36 that are internal - sentinels, fixture switches, capture hooks and development tooling. The internal ones are listed too, in their own section, so this page can be checked against the source mechanically.
+The source tree reads **133** `ODYSSEUS_*` variables: 97 an operator may want to set, and 36 that are internal - sentinels, fixture switches, capture hooks and development tooling. The internal ones are listed too, in their own section, so this page can be checked against the source mechanically.
 
 > This page is generated. Edit `scripts/generate_env_reference.py` and
 > re-run it; `tests/test_env_reference.py` enforces that the committed page
@@ -73,6 +73,7 @@ The source tree reads **132** `ODYSSEUS_*` variables: 96 an operator may want to
 | `ODYSSEUS_OLLAMA_NUM_CTX` | `0` | `src/constants.py` | Cap on the context window for local Ollama endpoints: limits the num_ctx sent to Ollama and the window prompts are budgeted against. Set it to match OLLAMA_CONTEXT_LENGTH. 0 (default) disables it. |
 | `ODYSSEUS_QWEN_ROUTE_THINKING` | `'auto'` | `src/agent_loop.py` | Thinking policy for the Qwen routing step. An unrecognized value falls back to `auto`. |
 | `ODYSSEUS_SELFIMPROVE_AUTO_PROMOTE` | `'1'` | `src/selfimprove/rewrite.py` | Whether a feedback-driven instruction rewrite that passes the fork's evals goes live automatically. Defaults to on; 0 leaves it as a candidate for you to promote. A pinned instruction track always blocks automatic promotion. |
+| `ODYSSEUS_SELFIMPROVE_FEEDBACK_FROM` | `'admins'` | `src/selfimprove/rewrite.py` | Whose thumbs up/down ratings may rewrite the shared assistant instructions: admins (default) or all. Other users' ratings are set aside. |
 | `ODYSSEUS_SELFIMPROVE_ITEM_TIMEOUT` | `1800` | `src/selfimprove/runner.py` | Wall-clock limit in seconds for one queued self-improvement item, from implementation through every gate. Defaults to 1800. |
 | `ODYSSEUS_SELFIMPROVE_MEMORY_MB` | `4096` | `src/selfimprove/runner.py` | Address-space limit in MB for gate subprocesses of queued items on Linux and macOS (Windows gets the time limit only). Defaults to 4096; 0 disables it. |
 | `ODYSSEUS_SELFIMPROVE_SANDBOX` | *unset* | `src/selfimprove/sandbox.py` | Where the queue runs the gates that execute model-written code: none (on the host, the default) or docker (throwaway containers with no network and a read-only worktree; build the image with scripts/selfimprove_build_sandbox.ps1). |
@@ -280,7 +281,7 @@ reads three ways, because no single pattern covers the codebase:
   lines, so one read lives inside a string literal.
 
 The three passes are not redundancy. A line-based grep for a direct
-`os.environ.get("ODYSSEUS_...` call finds 95 of the 132 variables on this
+`os.environ.get("ODYSSEUS_...` call finds 96 of the 133 variables on this
 page. What it misses is reads through an env-reader helper, reads whose call
 spans more than one line, reads whose variable name is held in a module
 constant, and reads through a mapping passed in as an argument - which is the

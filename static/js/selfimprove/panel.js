@@ -6,10 +6,12 @@
 import { makeWindowDraggable } from '../windowDrag.js';
 import { esc } from './render.js';
 import * as instructionsTab from './tabs/instructions.js';
+import * as proposalsTab from './tabs/proposals.js';
+import * as queueTab from './tabs/queue.js';
 import * as activityTab from './tabs/activity.js';
 
 const MODAL_ID = 'selfimprove-modal';
-const TABS = [instructionsTab, activityTab];
+const TABS = [proposalsTab, queueTab, instructionsTab, activityTab];
 let current = TABS[0];
 let pollTimer = null;
 let escHandler = null;

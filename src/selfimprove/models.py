@@ -70,8 +70,48 @@ class ActivityEvent(Base):
     detail_json = Column(Text, nullable=True)
 
 
+class Proposal(TimestampMixin, Base):
+    """A suggested improvement with a drafted plan, awaiting the user's decision.
+
+    Lifecycle: pending -> approved (queued) -> running -> done | failed;
+    pending -> rejected. Approval freezes ``approved_hash``. Any later edit
+    sends the item back to pending, so the runner only executes exactly what
+    was approved.
+    """
+
+    __tablename__ = "fork_proposals"
+
+    id = Column(String, primary_key=True)
+    title = Column(String, nullable=False)
+    summary = Column(Text, nullable=False, default="")     # what it does and why
+    plan = Column(Text, nullable=False, default="")        # drafted implementation plan
+    files_json = Column(Text, nullable=False, default="[]")  # files/components affected
+    risks = Column(Text, nullable=False, default="")
+    effort = Column(String, nullable=False, default="M")   # S | M | L
+    kind = Column(String, nullable=False, default="skill")  # skill | mcp | config | core
+    source = Column(String, nullable=False, default="manual")  # manual | research
+    sources_json = Column(Text, nullable=False, default="[]")  # research citations
+    status = Column(String, nullable=False, default="pending", index=True)
+    queue_position = Column(Integer, nullable=True, index=True)
+    held = Column(Boolean, default=False, nullable=False)  # skipped by the runner
+    approved_hash = Column(String, nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    branch = Column(String, nullable=True)
+    result_json = Column(Text, nullable=True)              # last run report
+
+
+class ForkSetting(Base):
+    """Small key/value store for fork state (queue paused, last research run...)."""
+
+    __tablename__ = "fork_settings"
+
+    key = Column(String, primary_key=True)
+    value_json = Column(Text, nullable=False, default="null")
+
+
 FORK_TABLES = [InstructionTrack.__table__, InstructionVersion.__table__,
-               MessageFeedback.__table__, ActivityEvent.__table__]
+               MessageFeedback.__table__, ActivityEvent.__table__,
+               Proposal.__table__, ForkSetting.__table__]
 
 
 def ensure_tables(bind=None) -> None:

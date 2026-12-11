@@ -70,3 +70,43 @@ test('activity colours follow the outcome', () => {
   assert.equal(kindColor('rewrite.candidate'), 'var(--fg)');
   assert.equal(kindColor(undefined), 'var(--fg)');
 });
+
+import { proposalActions, proposalCard, proposalForm, filesFromText, queueRow, moveId } from '../static/js/selfimprove/render.js';
+
+const prop = { id: 'p1', title: 'Lint <skill>', summary: 's', plan: 'step', files: ['a/b.md'],
+               kind: 'skill', effort: 'S', source: 'research', status: 'pending',
+               sources: [{ url: 'https://example.org/x', title: 'Doc' }, { url: 'javascript:alert(1)', title: 'bad' }] };
+
+test('proposal actions follow the lifecycle', () => {
+  assert.deepEqual(proposalActions({ status: 'pending' }), ['approve', 'edit', 'reject']);
+  assert.deepEqual(proposalActions({ status: 'running' }), []);
+  assert.deepEqual(proposalActions({ status: 'done' }), []);
+  assert.deepEqual(proposalActions({ status: 'failed' }), ['retry', 'delete']);
+});
+
+test('proposal card escapes text and only links http(s) sources', () => {
+  const html = proposalCard(prop, true);
+  assert.ok(html.includes('Lint &lt;skill&gt;'));
+  assert.ok(html.includes('href="https://example.org/x"'));
+  assert.ok(!html.includes('href="javascript:'));
+});
+
+test('editing an approved proposal warns it needs re-approval', () => {
+  assert.match(proposalForm({ ...prop, status: 'approved' }), /must be approved again/);
+  assert.doesNotMatch(proposalForm(prop), /must be approved again/);
+});
+
+test('files parse from lines or commas', () => {
+  assert.deepEqual(filesFromText('a.md\n b.py ,c.js\n\n'), ['a.md', 'b.py', 'c.js']);
+});
+
+test('queue move swaps neighbours and ignores edges', () => {
+  assert.deepEqual(moveId(['a', 'b', 'c'], 'b', -1), ['b', 'a', 'c']);
+  assert.deepEqual(moveId(['a', 'b', 'c'], 'c', 1), ['a', 'b', 'c']);
+  assert.deepEqual(moveId(['a'], 'z', 1), ['a']);
+});
+
+test('running queue rows cannot be moved or held', () => {
+  const html = queueRow({ ...prop, status: 'running' }, 0, 2);
+  assert.ok(html.includes('running') && !html.includes('q-up') && !html.includes('q-hold'));
+});

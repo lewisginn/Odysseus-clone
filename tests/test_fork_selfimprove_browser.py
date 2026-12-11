@@ -81,6 +81,12 @@ const HARNESS = process.argv[2];
     if (url.pathname === '/api/selfimprove/feedback/ratings') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ratings: state.ratings || {} }) });
     }
+    if (url.pathname === '/api/selfimprove/proposals' && req.method() === 'GET') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ proposals: state.proposals || [], kinds: ['skill','mcp','config','core'] }) });
+    }
+    if (url.pathname === '/api/selfimprove/queue' && req.method() === 'GET') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.queue || { paused: false, items: [], history: [] }) });
+    }
     if (url.pathname === '/api/selfimprove/activity') {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ events: state.events || [] }) });
     }
@@ -171,6 +177,7 @@ def test_panel_lists_versions_and_promotes_passing_candidate():
     };
     await page.goto('http://fork.test/');
     await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="instructions"]');
     await page.waitForSelector('#selfimprove-modal .si-version');
     result.textarea = await page.inputValue('#si-text');
     result.v2Buttons = await page.$$eval('[data-version="v2"] button[data-act]', b => b.map(x => x.dataset.act));
@@ -244,6 +251,7 @@ def test_rewrite_button_and_activity_tab():
     ];
     await page.goto('http://fork.test/');
     await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="instructions"]');
     await page.waitForSelector('#si-feedback-counts');
     result.counts = await page.textContent('#si-feedback-counts');
     await page.click('button[data-act="rewrite"]');
@@ -258,3 +266,61 @@ def test_rewrite_button_and_activity_tab():
                for c in out["calls"])
     assert "rewrite.promoted" in out["events"][0]
     assert out["injected"] == 0  # summaries are escaped
+
+
+def test_proposals_create_and_approve():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.proposals = [{ id: 'p1', title: 'HDL lint skill', summary: 'why', plan: '1. write SKILL.md',
+      files: ['resources/skills/dev/hdl-lint/SKILL.md'], risks: '', kind: 'skill', effort: 'S',
+      source: 'research', status: 'pending', sources: [] }];
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.waitForSelector('.si-proposal');
+    result.defaultTab = await page.getAttribute('.memory-tab.active', 'data-tab');
+    await page.click('[data-proposal="p1"] [data-act="p-toggle"]');
+    await page.waitForSelector('[data-proposal="p1"] .si-proposal-detail', { state: 'visible', timeout: 3000 }).catch(() => {});
+    result.planVisible = await page.isVisible('[data-proposal="p1"] .si-proposal-detail');
+    await page.click('[data-proposal="p1"] [data-act="p-approve"]');
+    await page.waitForTimeout(200);
+    await page.click('[data-act="p-new"]');
+    await page.fill('form.si-proposal-form [name="title"]', 'Waveform viewer MCP');
+    await page.fill('form.si-proposal-form [name="plan"]', 'Wrap a VCD parser');
+    await page.fill('form.si-proposal-form [name="files"]', 'mcp_servers/fork_vcd/server.py\nmcp_servers/fork_vcd/README.md');
+    await page.selectOption('form.si-proposal-form [name="kind"]', 'mcp');
+    await page.click('form.si-proposal-form [data-act="p-save"]');
+    await page.waitForTimeout(200);
+    """)
+    assert out["defaultTab"] == "proposals"
+    assert out["planVisible"] is True
+    assert any(c["path"] == "/api/selfimprove/proposals/p1/approve" for c in out["calls"])
+    created = [json.loads(c["body"]) for c in out["calls"]
+               if c["path"] == "/api/selfimprove/proposals" and c["method"] == "POST"]
+    assert created == [{"title": "Waveform viewer MCP", "summary": "", "plan": "Wrap a VCD parser",
+                        "files": ["mcp_servers/fork_vcd/server.py", "mcp_servers/fork_vcd/README.md"],
+                        "risks": "", "kind": "mcp", "effort": "M"}]
+
+
+def test_queue_reorder_hold_and_pause():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    const item = (id, title) => ({ id, title, status: 'approved', held: false, kind: 'skill', effort: 'S',
+                                   source: 'manual', files: [], sources: [], plan: '', summary: '' });
+    state.queue = { paused: false, history: [], items: [item('a', 'A'), item('b', 'B'), item('c', 'C')] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="queue"]');
+    await page.waitForSelector('.si-queue-item');
+    result.order = await page.$$eval('.si-queue-item strong', s => s.map(x => x.textContent));
+    await page.click('[data-proposal="c"] [data-act="q-up"]');
+    await page.waitForTimeout(150);
+    await page.click('[data-proposal="a"] [data-act="q-hold"]');
+    await page.waitForTimeout(150);
+    await page.click('[data-act="q-pause"]');
+    await page.waitForTimeout(150);
+    """)
+    assert out["order"] == ["A", "B", "C"]
+    body = lambda path: [json.loads(c["body"]) for c in out["calls"] if c["path"] == path]
+    assert body("/api/selfimprove/queue/reorder") == [{"ids": ["a", "c", "b"]}]
+    assert body("/api/selfimprove/queue/a/hold") == [{"held": True}]
+    assert body("/api/selfimprove/queue/pause") == [{"paused": True}]

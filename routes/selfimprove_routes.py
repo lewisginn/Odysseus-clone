@@ -25,6 +25,7 @@ from src.selfimprove.instructions import (
 from src.selfimprove.models import ensure_tables
 from src.selfimprove import activity
 from src.selfimprove.feedback import FeedbackError, get_feedback_store
+from src.selfimprove.proposals import EFFORTS, KINDS, ProposalError, get_proposal_store
 from src.selfimprove.service import evaluate_version, run_rewrite
 
 logger = logging.getLogger(__name__)
@@ -65,6 +66,38 @@ class FeedbackRequest(BaseModel):
 
 class RatingsQuery(BaseModel):
     message_ids: list = Field(default_factory=list, max_length=500)
+
+
+class ProposalRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    summary: str = Field("", max_length=8000)
+    plan: str = Field("", max_length=30000)
+    files: list = Field(default_factory=list, max_length=40)
+    risks: str = Field("", max_length=4000)
+    effort: str = Field("M", pattern="^(S|M|L)$")
+    kind: str = Field("skill", pattern="^(skill|mcp|config|core)$")
+
+
+class ProposalPatch(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+    summary: Optional[str] = Field(None, max_length=8000)
+    plan: Optional[str] = Field(None, max_length=30000)
+    files: Optional[list] = Field(None, max_length=40)
+    risks: Optional[str] = Field(None, max_length=4000)
+    effort: Optional[str] = Field(None, pattern="^(S|M|L)$")
+    kind: Optional[str] = Field(None, pattern="^(skill|mcp|config|core)$")
+
+
+class ReorderRequest(BaseModel):
+    ids: list = Field(default_factory=list, max_length=500)
+
+
+class PauseRequest(BaseModel):
+    paused: bool
+
+
+class HoldRequest(BaseModel):
+    held: bool
 
 
 class FlagsRequest(BaseModel):
@@ -206,6 +239,71 @@ def setup_selfimprove_routes() -> APIRouter:
     @router.get("/evals/cases")
     async def list_cases():
         return {"cases": [c.__dict__ for c in evals_mod.load_cases()]}
+
+    # -- proposals and queue (milestone 4) ---------------------------------
+    pstore = get_proposal_store()
+
+    def _p(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ProposalError as exc:
+            raise HTTPException(409, str(exc))
+
+    @router.get("/proposals")
+    async def list_proposals(status: Optional[str] = None):
+        return {"proposals": pstore.list(status), "kinds": list(KINDS), "efforts": list(EFFORTS)}
+
+    @router.post("/proposals")
+    async def create_proposal(req: ProposalRequest):
+        return _p(pstore.create, title=req.title, summary=req.summary, plan=req.plan,
+                  files=[str(f) for f in req.files], risks=req.risks, effort=req.effort,
+                  kind=req.kind, source="manual")
+
+    @router.get("/proposals/{pid}")
+    async def get_proposal(pid: str):
+        return _p(pstore.get, pid)
+
+    @router.patch("/proposals/{pid}")
+    async def edit_proposal(pid: str, req: ProposalPatch):
+        fields = {k: v for k, v in req.model_dump().items() if v is not None}
+        if "files" in fields:
+            fields["files"] = [str(f) for f in fields["files"]]
+        return _p(pstore.update, pid, **fields)
+
+    @router.post("/proposals/{pid}/approve")
+    async def approve_proposal(pid: str):
+        return _p(pstore.approve, pid)
+
+    @router.post("/proposals/{pid}/reject")
+    async def reject_proposal(pid: str):
+        return _p(pstore.reject, pid)
+
+    @router.post("/proposals/{pid}/retry")
+    async def retry_proposal(pid: str):
+        return _p(pstore.requeue, pid)
+
+    @router.delete("/proposals/{pid}")
+    async def delete_proposal(pid: str):
+        _p(pstore.delete, pid)
+        return {"deleted": pid}
+
+    @router.get("/queue")
+    async def get_queue():
+        history = pstore.list("done,failed")[:30]
+        return {"paused": pstore.paused(), "items": pstore.queue(), "history": history}
+
+    @router.post("/queue/reorder")
+    async def reorder_queue(req: ReorderRequest):
+        return {"items": pstore.reorder([str(i) for i in req.ids])}
+
+    @router.post("/queue/pause")
+    async def pause_queue(req: PauseRequest):
+        pstore.set_paused(req.paused)
+        return {"paused": pstore.paused()}
+
+    @router.post("/queue/{pid}/hold")
+    async def hold_item(pid: str, req: HoldRequest):
+        return _p(pstore.set_held, pid, req.held)
 
     outer.include_router(router)
     return outer

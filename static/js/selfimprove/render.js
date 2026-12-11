@@ -91,3 +91,104 @@ export function kindColor(kind) {
   const tail = String(kind || '').split('.').pop();
   return KIND_COLOR[tail] || 'var(--fg)';
 }
+
+// ---- proposals / queue -----------------------------------------------------
+
+const STATUS_COLOR = { pending: 'var(--fg)', approved: 'var(--green)', running: 'var(--warn)',
+                       done: 'var(--green)', failed: 'var(--red)', rejected: 'var(--red)' };
+
+export function proposalActions(p) {
+  switch (p.status) {
+    case 'pending': return ['approve', 'edit', 'reject'];
+    case 'approved': return ['edit', 'reject'];
+    case 'failed': return ['retry', 'delete'];
+    case 'rejected': return ['edit', 'delete'];
+    default: return [];
+  }
+}
+
+const P_LABELS = { approve: 'Approve', edit: 'Edit', reject: 'Reject', retry: 'Review again', delete: 'Delete' };
+const P_CLASS = { approve: ' active', reject: ' danger', delete: ' danger' };
+
+export function filesFromText(text) {
+  return String(text || '').split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+}
+
+export function proposalCard(p, expanded = false) {
+  const buttons = proposalActions(p).map(a =>
+    `<button class="memory-toolbar-btn${P_CLASS[a] || ''}" data-act="p-${a}" data-id="${esc(p.id)}">${P_LABELS[a]}</button>`).join('');
+  const sources = (p.sources || []).map(s => {
+    const url = typeof s === 'string' ? s : (s && s.url) || '';
+    const title = typeof s === 'string' ? s : (s && (s.title || s.url)) || '';
+    return /^https?:\/\//i.test(url)
+      ? `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a></li>`
+      : `<li>${esc(title)}</li>`;
+  }).join('');
+  const result = p.result ? `<div style="color:${p.result.ok ? 'var(--green)' : 'var(--red)'}">`
+    + `${esc(p.result.ok ? 'Merged' : 'Failed')}: ${esc(p.result.reason || p.result.summary || '')}</div>` : '';
+  return `
+    <div class="si-proposal" data-proposal="${esc(p.id)}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
+      <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
+        <strong>${esc(p.title)}</strong>
+        <span style="color:${STATUS_COLOR[p.status] || 'var(--fg)'}">${esc(p.status)}</span>
+        <span style="opacity:.7">${esc(p.kind)} · effort ${esc(p.effort)} · ${esc(p.source)}</span>
+        <span style="flex:1"></span>
+        <button class="memory-toolbar-btn" data-act="p-toggle" data-id="${esc(p.id)}">${expanded ? 'Hide plan' : 'Plan'}</button>
+        ${buttons}
+      </div>
+      ${p.summary ? `<div style="opacity:.9;white-space:pre-wrap">${esc(p.summary)}</div>` : ''}
+      ${result}
+      <div class="si-proposal-detail" style="display:${expanded ? 'flex' : 'none'};flex-direction:column;gap:6px">
+        <div><strong>Plan</strong><pre style="margin:2px 0 0;white-space:pre-wrap;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px">${esc(p.plan || '(none)')}</pre></div>
+        <div><strong>Files</strong><ul style="margin:2px 0 0 1em;padding:0">${(p.files || []).map(f => `<li><code>${esc(f)}</code></li>`).join('') || '<li>(none)</li>'}</ul></div>
+        ${p.risks ? `<div><strong>Risks</strong><div style="white-space:pre-wrap">${esc(p.risks)}</div></div>` : ''}
+        ${sources ? `<div><strong>Sources</strong><ul style="margin:2px 0 0 1em;padding:0">${sources}</ul></div>` : ''}
+        ${p.branch ? `<div style="opacity:.8">Branch: <code>${esc(p.branch)}</code></div>` : ''}
+      </div>
+    </div>`;
+}
+
+const FIELD_STYLE = 'width:100%;box-sizing:border-box;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;padding:4px 6px;font:inherit';
+
+export function proposalForm(p = {}, kinds = ['skill', 'mcp', 'config', 'core']) {
+  const opt = (vals, cur) => vals.map(v => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
+  return `
+    <form class="si-proposal-form" data-id="${esc(p.id || '')}" style="border:1px solid var(--border);border-radius:6px;padding:8px;display:grid;gap:6px">
+      <input name="title" placeholder="Title" maxlength="200" value="${esc(p.title || '')}" style="${FIELD_STYLE}">
+      <textarea name="summary" rows="2" placeholder="What it does and why" style="${FIELD_STYLE}">${esc(p.summary || '')}</textarea>
+      <textarea name="plan" rows="6" placeholder="Implementation plan" style="${FIELD_STYLE}">${esc(p.plan || '')}</textarea>
+      <textarea name="files" rows="2" placeholder="Files, one per line (e.g. resources/skills/dev/my-skill/SKILL.md)" style="${FIELD_STYLE}">${esc((p.files || []).join('\n'))}</textarea>
+      <textarea name="risks" rows="2" placeholder="Risks" style="${FIELD_STYLE}">${esc(p.risks || '')}</textarea>
+      <div style="display:flex;gap:8px;align-items:center">
+        <label>Kind <select name="kind" style="${FIELD_STYLE};width:auto">${opt(kinds, p.kind || 'skill')}</select></label>
+        <label>Effort <select name="effort" style="${FIELD_STYLE};width:auto">${opt(['S', 'M', 'L'], p.effort || 'M')}</select></label>
+        <span style="flex:1"></span>
+        <button type="button" class="memory-toolbar-btn" data-act="p-cancel">Cancel</button>
+        <button type="button" class="memory-toolbar-btn active" data-act="p-save" data-id="${esc(p.id || '')}">${p.id ? 'Save' : 'Create'}</button>
+      </div>
+      ${p.id && p.status && p.status !== 'pending' ? '<div style="opacity:.75">Saving sends this back to pending: it must be approved again.</div>' : ''}
+    </form>`;
+}
+
+export function queueRow(p, index, total) {
+  const running = p.status === 'running';
+  return `
+    <div class="si-queue-item" data-proposal="${esc(p.id)}" style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:flex;gap:8px;align-items:center">
+      <span style="opacity:.6;width:2em">${index + 1}.</span>
+      <strong style="flex:1">${esc(p.title)}</strong>
+      <span style="color:${running ? 'var(--warn)' : (p.held ? 'var(--red)' : 'var(--fg)')}">${running ? 'running' : (p.held ? 'held' : 'queued')}</span>
+      ${running ? '' : `
+        <button class="memory-toolbar-btn" data-act="q-up" data-id="${esc(p.id)}" ${index === 0 ? 'disabled' : ''} aria-label="Move up">Up</button>
+        <button class="memory-toolbar-btn" data-act="q-down" data-id="${esc(p.id)}" ${index === total - 1 ? 'disabled' : ''} aria-label="Move down">Down</button>
+        <button class="memory-toolbar-btn" data-act="q-hold" data-id="${esc(p.id)}">${p.held ? 'Release' : 'Hold'}</button>`}
+    </div>`;
+}
+
+export function moveId(ids, id, delta) {
+  const i = ids.indexOf(id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= ids.length) return ids.slice();
+  const out = ids.slice();
+  [out[i], out[j]] = [out[j], out[i]];
+  return out;
+}

@@ -17,6 +17,10 @@ from src.selfimprove.models import ActivityEvent
 logger = logging.getLogger(__name__)
 _session_factory = SessionLocal
 
+KEEP_EVENTS = 20_000      # the log keeps this many newest events
+PRUNE_EVERY = 500         # writes between prune passes
+_writes = 0
+
 
 def set_session_factory(factory) -> None:
     """Tests point the log at their own database."""
@@ -26,16 +30,39 @@ def set_session_factory(factory) -> None:
 
 def log(kind: str, summary: str, ref_id: Optional[str] = None,
         detail: Optional[Dict[str, Any]] = None) -> None:
+    global _writes
     try:
         db = _session_factory()
         try:
             db.add(ActivityEvent(kind=kind, ref_id=ref_id, summary=str(summary)[:2000],
                                  detail_json=json.dumps(detail, default=str) if detail else None))
             db.commit()
+            _writes += 1
+            if _writes % PRUNE_EVERY == 0:
+                prune(db)
         finally:
             db.close()
     except Exception:
         logger.exception("activity log write failed (%s)", kind)
+
+
+def prune(db=None, keep: Optional[int] = None) -> int:
+    """Delete all but the newest ``keep`` events. Returns how many went."""
+    keep = KEEP_EVENTS if keep is None else keep
+    own = db is None
+    db = db or _session_factory()
+    try:
+        from sqlalchemy import func
+        newest = db.query(func.max(ActivityEvent.id)).scalar()
+        if not newest or newest <= keep:
+            return 0
+        n = (db.query(ActivityEvent).filter(ActivityEvent.id <= newest - keep)
+             .delete(synchronize_session=False))
+        db.commit()
+        return n
+    finally:
+        if own:
+            db.close()
 
 
 def recent(limit: int = 100, kind_prefix: Optional[str] = None,

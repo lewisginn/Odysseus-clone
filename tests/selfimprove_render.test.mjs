@@ -179,3 +179,27 @@ test('integrationPanel shows reviewable commits and gates the merge button', () 
   assert.match(blocked, /uncommitted changes/);
   assert.match(integrationPanel(st, { diff: '+<x>', truncated: true }), /\+&lt;x&gt;\n… \(truncated\)/);
 });
+
+import { healthText, jobRow } from '../static/js/selfimprove/render.js';
+
+test('healthText reports the last background model test', () => {
+  assert.match(healthText(null).text, /Not tested/);
+  const now = 1_000_000;
+  assert.deepEqual(healthText({ ok: true, seconds: 1.2, at: now - 30 }, now),
+    { cls: 'si-ok', text: 'Healthy: answered in 1.2s, 30s ago.' });
+  const bad = healthText({ ok: false, error: 'refused', at: now - 7200 }, now);
+  assert.equal(bad.cls, 'si-bad');
+  assert.match(bad.text, /Unreachable 2 h ago: refused/);
+  assert.match(healthText({ ok: true, stale: true, at: now - 600 }, now).text, /different model/);
+});
+
+test('jobRow shows what a job runs on and escapes model names', () => {
+  const own = jobRow('implement', { label: 'Queue implementer', source: 'job', endpoint_url: 'http://h/v1', model: '<b>' });
+  assert.match(own, /data-job="implement" open/);
+  assert.match(own, /&lt;b&gt;/);
+  assert.match(own, /data-act="job-clear"/);
+  const inherited = jobRow('research', { label: 'Research', source: 'settings', endpoint_url: 'http://h/v1', model: 'small' });
+  assert.ok(!inherited.includes('job-clear') && !inherited.includes(' open'));
+  assert.match(inherited, /the background model/);
+  assert.match(jobRow('evals', { source: 'default', endpoint_url: '', model: '' }), /normal background chain/);
+});

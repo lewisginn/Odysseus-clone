@@ -199,12 +199,12 @@ async def run_cycle(complete: Complete, evaluate: Evaluate, *,
 
 
 def model_complete(owner: Optional[str] = None, *, max_tokens: int = 1500,
-                   **overrides) -> Complete:
+                   job: str = "rewrite", **overrides) -> Complete:
     from src.selfimprove.evals import _bg_overrides
     from src.task_endpoint import task_llm_call_async
 
     async def _complete(messages):
-        kwargs = {**_bg_overrides(), **{k: v for k, v in overrides.items() if v}}
+        kwargs = {**_bg_overrides(job), **{k: v for k, v in overrides.items() if v}}
         return await task_llm_call_async(messages, owner=owner, temperature=0.2,
                                          max_tokens=max_tokens, **kwargs)
 

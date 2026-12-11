@@ -278,3 +278,34 @@ export function integrationPanel(st, diff = null) {
       ${diffHtml}
     </div>`;
 }
+
+// Settings tab: last connection test of the saved background model.
+export function healthText(h, nowSec = Date.now() / 1000) {
+  if (!h) return { cls: 'si-muted', text: 'Not tested yet. Use Test after saving to record its health.' };
+  const ago = Math.max(0, Math.round(nowSec - (h.at || 0)));
+  const when = ago < 90 ? `${ago}s ago` : ago < 5400 ? `${Math.round(ago / 60)} min ago`
+    : ago < 172800 ? `${Math.round(ago / 3600)} h ago` : `${Math.round(ago / 86400)} days ago`;
+  if (h.stale) return { cls: 'si-muted', text: `Last test (${when}) was for a different model; test again.` };
+  return h.ok
+    ? { cls: 'si-ok', text: `Healthy: answered in ${h.seconds}s, ${when}.` }
+    : { cls: 'si-bad', text: `Unreachable ${when}: ${h.error || 'no reply'}. Background work falls back to your normal models.` };
+}
+
+// Settings tab: one background job and the model it runs on.
+export function jobRow(job, cfg) {
+  const own = cfg.source === 'job';
+  const uses = own ? `<code>${esc(cfg.model)}</code> at <code>${esc(cfg.endpoint_url)}</code>`
+    : cfg.source === 'default' ? 'your normal background chain' : `the background model (<code>${esc(cfg.model)}</code>)`;
+  return `
+    <details class="si-job si-card" data-job="${esc(job)}"${own ? ' open' : ''}>
+      <summary><strong>${esc(cfg.label || job)}</strong> <span class="si-muted">uses ${uses}</span></summary>
+      <div class="si-grid-form">
+        <label>Endpoint URL <input name="endpoint_url" class="si-field" placeholder="blank = background model" value="${esc(own ? cfg.endpoint_url : '')}"></label>
+        <label>Model <input name="model" class="si-field" value="${esc(own ? cfg.model : '')}"></label>
+        <div class="si-row">
+          <button type="button" class="memory-toolbar-btn" data-act="job-save" data-id="${esc(job)}">Save</button>
+          ${own ? `<button type="button" class="memory-toolbar-btn" data-act="job-clear" data-id="${esc(job)}">Use background model</button>` : ''}
+        </div>
+      </div>
+    </details>`;
+}

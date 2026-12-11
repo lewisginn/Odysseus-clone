@@ -106,9 +106,27 @@ const HARNESS = process.argv[2];
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.tasks.at(-1)) });
     }
     if (url.pathname === '/api/selfimprove/settings') {
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: state.bg || { source: 'default', endpoint_url: '', model: '' } }) });
+      const bg = state.bg || { source: 'default', endpoint_url: '', model: '' };
+      const jobs = {};
+      for (const j of ['rewrite', 'evals', 'research', 'implement']) {
+        const own = (state.jobs || {})[j];
+        jobs[j] = own ? { label: j, ...own, source: 'job' } : { label: j, ...bg };
+      }
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ bg_model: bg, jobs, health: state.health || null }) });
+    }
+    if (url.pathname.startsWith('/api/selfimprove/settings/bg-model/jobs/') && req.method() === 'PUT') {
+      const job = url.pathname.split('/').pop();
+      const b = JSON.parse(req.postData());
+      state.jobs = state.jobs || {};
+      if (b.endpoint_url) state.jobs[job] = b; else delete state.jobs[job];
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ job, config: {} }) });
     }
     if (url.pathname === '/api/selfimprove/settings/bg-model/test') {
+      const b = JSON.parse(req.postData() || '{}');
+      if (state.bg && b.endpoint_url === state.bg.endpoint_url && b.model === state.bg.model) {
+        state.health = { ok: true, seconds: 0.4, at: Math.floor(Date.now() / 1000), endpoint_url: b.endpoint_url, model: b.model };
+        return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, reply: 'OK', seconds: 0.4 }) });
+      }
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: false, error: 'connection refused', seconds: 0.1 }) });
     }
     if (url.pathname === '/api/selfimprove/settings/bg-model' && req.method() === 'PUT') {
@@ -504,3 +522,35 @@ def test_appearance_applies_and_persists():
     assert out["radius"] == "0px"
     assert out["afterReload"] == ["0px", "12px"]
     assert out["afterReset"] == ""
+
+
+def test_settings_tab_job_models_and_health():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.bg = { endpoint_url: 'http://pc2:11434/v1', model: 'small:7b', source: 'settings' };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-jobs');
+    result.healthBefore = await page.textContent('#si-bg-health');
+    await page.click('[data-act="bg-test"]');
+    await page.waitForFunction(() => (document.getElementById('si-bg-health') || {}).textContent?.startsWith('Healthy'));
+    result.healthAfter = await page.textContent('#si-bg-health');
+    await page.click('.si-job[data-job="implement"] summary');
+    await page.fill('.si-job[data-job="implement"] [name="endpoint_url"]', 'http://localhost:11434/v1');
+    await page.fill('.si-job[data-job="implement"] [name="model"]', 'coder:14b');
+    await page.click('.si-job[data-job="implement"] [data-act="job-save"]');
+    await page.waitForSelector('.si-job[data-job="implement"] [data-act="job-clear"]');
+    result.implement = await page.textContent('.si-job[data-job="implement"] summary');
+    result.research = await page.textContent('.si-job[data-job="research"] summary');
+    await page.click('.si-job[data-job="implement"] [data-act="job-clear"]');
+    await page.waitForFunction(() => !document.querySelector('.si-job[data-job="implement"] [data-act="job-clear"]'));
+    """)
+    assert "Not tested" in out["healthBefore"]
+    assert out["healthAfter"].startswith("Healthy: answered in 0.4s")
+    assert "coder:14b" in out["implement"]
+    assert "the background model" in out["research"] and "small:7b" in out["research"]
+    puts = [(c["path"].rsplit("/", 1)[-1], json.loads(c["body"])) for c in out["calls"]
+            if "/settings/bg-model/jobs/" in c["path"]]
+    assert puts == [("implement", {"endpoint_url": "http://localhost:11434/v1", "model": "coder:14b"}),
+                    ("implement", {"endpoint_url": "", "model": ""})]

@@ -87,3 +87,7 @@
   display: grid; gap: 10px;
   box-shadow: 0 8px 30px rgba(0, 0, 0, .35);
 }
+
+/* Settings: per-job model rows */
+.si-job > summary { cursor: pointer; list-style-position: inside; }
+.si-job[open] > summary { margin-bottom: var(--ui-space-2); }

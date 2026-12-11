@@ -180,5 +180,15 @@ def test_bg_model_settings_routes(env, monkeypatch):
     r = client.post("/api/selfimprove/settings/bg-model/test",
                     json={"endpoint_url": "http://pc2:11434/v1", "model": "x"})
     assert r.json()["ok"] and r.json()["model"] == "x"
+
+    r = client.put("/api/selfimprove/settings/bg-model/jobs/implement",
+                   json={"endpoint_url": "http://localhost:11434/v1", "model": "coder:14b"})
+    assert r.status_code == 200 and r.json()["config"]["source"] == "job"
+    s = client.get("/api/selfimprove/settings").json()
+    assert s["jobs"]["implement"]["model"] == "coder:14b"
+    assert s["jobs"]["research"]["source"] == "settings"
+    assert client.put("/api/selfimprove/settings/bg-model/jobs/chat",
+                      json={"endpoint_url": "http://x/v1", "model": "m"}).status_code == 400
     admin["ok"] = False
     assert client.put("/api/selfimprove/settings/bg-model", json={}).status_code == 403
+    assert client.put("/api/selfimprove/settings/bg-model/jobs/evals", json={}).status_code == 403

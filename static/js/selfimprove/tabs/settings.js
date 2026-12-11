@@ -3,7 +3,7 @@
 // means upstream's background-task chain (utility model, then default model).
 import { api } from '../api.js';
 import * as appearance from '../appearance.js';
-import { AUTOMATIONS, automationRow, automationTaskBody, esc } from '../render.js';
+import { AUTOMATIONS, automationRow, automationTaskBody, esc, healthText, jobRow } from '../render.js';
 
 export const id = 'settings';
 export const label = 'Settings';
@@ -17,10 +17,13 @@ export function sourceText(bg) {
 }
 
 export async function render(el) {
-  const [{ bg_model: bg }, tasks] = await Promise.all([
+  const [settings, tasks] = await Promise.all([
     api('/settings'),
     api('/api/tasks').then(r => r.tasks || []).catch(() => null),
   ]);
+  const bg = settings.bg_model;
+  const jobs = settings.jobs || {};
+  const health = bg.source === 'default' ? null : healthText(settings.health);
   const byAction = {};
   for (const t of tasks || []) if (t.action && !byAction[t.action]) byAction[t.action] = t;
   const mine = bg.source === 'settings';
@@ -32,7 +35,8 @@ export async function render(el) {
         lighter model or a second machine to keep your chat model free. If it is unreachable, background work
         falls back to your normal models.</div>
       <div id="si-bg-current">${sourceText(bg)}</div>
-      <form id="si-bg-form" class="si-grid-form">
+      ${health ? `<div id="si-bg-health" class="${health.cls}">${esc(health.text)}</div>` : ''}
+      <form id="si-bg-form" class="si-grid-form" data-saved="${esc(mine ? `${bg.endpoint_url}\n${bg.model}` : '')}">
         <label>Endpoint URL
           <input name="endpoint_url" placeholder="http://192.168.1.50:11434/v1" class="si-field" value="${esc(mine ? bg.endpoint_url : '')}"></label>
         <label>Model
@@ -44,6 +48,9 @@ export async function render(el) {
         </div>
       </form>
       <div id="si-status" class="si-status"></div>
+      ${Object.keys(jobs).length ? `<div class="si-muted">Per job (optional): give one job its own model, e.g. a stronger
+        coder for the queue implementer and a small fast model for research.</div>
+      <div id="si-jobs" class="si-col">${Object.entries(jobs).map(([j, c]) => jobRow(j, c)).join('')}</div>` : ''}
       <div style="margin-top:6px"><strong>Automation</strong></div>
       <div style="opacity:.9">Scheduled tasks that run self-improvement while you are away. They appear in Tasks
         like any other, and nothing they do changes the app without your approval.</div>
@@ -82,9 +89,13 @@ function formValues(el) {
 export async function onAction(act, _id, el, ctx) {
   if (act === 'bg-test') {
     ctx.setStatus('Testing…');
-    const res = await api('/settings/bg-model/test', { method: 'POST', body: formValues(el) });
+    const body = formValues(el);
+    const res = await api('/settings/bg-model/test', { method: 'POST', body });
     ctx.setStatus(res.ok ? `Reachable: replied "${res.reply}" in ${res.seconds}s.` : `Failed: ${res.error}`, !res.ok);
-    return false;
+    // Testing the saved model records its health; re-render to show it. A
+    // draft that is not saved yet stays in the form.
+    const f = el.querySelector('#si-bg-form');
+    return f.dataset.saved === `${body.endpoint_url}\n${body.model}`;
   }
   if (act === 'bg-save') {
     await api('/settings/bg-model', { method: 'PUT', body: formValues(el) });
@@ -117,6 +128,14 @@ export async function onAction(act, _id, el, ctx) {
   if (act === 'look-reset') {
     appearance.reset();
     ctx.setStatus('Appearance reset.');
+    return true;
+  }
+  if (act === 'job-save' || act === 'job-clear') {
+    const row = el.querySelector(`.si-job[data-job="${CSS.escape(_id)}"]`);
+    const body = act === 'job-clear' ? { endpoint_url: '', model: '' }
+      : { endpoint_url: row.querySelector('[name="endpoint_url"]').value.trim(), model: row.querySelector('[name="model"]').value.trim() };
+    await api(`/settings/bg-model/jobs/${encodeURIComponent(_id)}`, { method: 'PUT', body });
+    ctx.setStatus(act === 'job-clear' ? 'That job uses the background model again.' : 'Saved.');
     return true;
   }
   if (act === 'bg-clear') {

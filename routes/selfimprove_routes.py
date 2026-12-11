@@ -203,7 +203,15 @@ def setup_selfimprove_routes() -> APIRouter:
     @router.get("/settings")
     async def get_settings():
         from src.selfimprove import bgmodel
-        return {"bg_model": bgmodel.get_config()}
+        return bgmodel.all_config()
+
+    @router.put("/settings/bg-model/jobs/{job}")
+    async def put_job_model(job: str, req: BgModelRequest):
+        from src.selfimprove import bgmodel
+        try:
+            return {"job": job, "config": bgmodel.set_job_config(job, req.endpoint_url, req.model)}
+        except bgmodel.BgModelError as exc:
+            raise HTTPException(400, str(exc))
 
     @router.put("/settings/bg-model")
     async def put_bg_model(req: BgModelRequest):

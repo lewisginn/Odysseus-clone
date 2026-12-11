@@ -42,7 +42,7 @@ async def run_research(owner: Optional[str] = None, *, focus: Optional[str] = No
                        search=None) -> Dict[str, Any]:
     from src.selfimprove import research as research_mod
 
-    complete = rewrite_mod.model_complete(owner, max_tokens=3000,
+    complete = rewrite_mod.model_complete(owner, max_tokens=3000, job="research",
                                           override_model=model, override_url=endpoint_url)
     result = await research_mod.run_research(complete, search or research_mod.web_search(),
                                              focus=focus)

@@ -177,10 +177,10 @@ async def run_eval(candidate_text: str, baseline_text: str, cases: List[EvalCase
 
 # -- default model-backed generate / judge ----------------------------------
 
-def _bg_overrides() -> Dict[str, str]:
-    """Background-worker model/host: Self-Improve settings, else ODYSSEUS_BG_* (bgmodel.py)."""
+def _bg_overrides(job: Optional[str] = None) -> Dict[str, str]:
+    """Model/host for a background job: per-job setting, shared setting, ODYSSEUS_BG_* (bgmodel.py)."""
     from src.selfimprove.bgmodel import overrides
-    return overrides()
+    return overrides(job)
 
 
 def model_generate(owner: Optional[str] = None) -> Generate:
@@ -192,7 +192,7 @@ def model_generate(owner: Optional[str] = None) -> Generate:
             messages.append({"role": "system", "content": system_text})
         messages.append({"role": "user", "content": prompt})
         return await task_llm_call_async(messages, owner=owner, temperature=0,
-                                         max_tokens=1200, **_bg_overrides())
+                                         max_tokens=1200, **_bg_overrides("evals"))
 
     return _generate
 
@@ -212,7 +212,7 @@ def model_judge(owner: Optional[str] = None) -> Judge:
         content = _JUDGE_PROMPT.replace("{rubric}", rubric).replace(
             "{prompt}", prompt).replace("{reply}", reply)
         out = await task_llm_call_async([{"role": "user", "content": content}], owner=owner,
-                                        temperature=0, max_tokens=200, **_bg_overrides())
+                                        temperature=0, max_tokens=200, **_bg_overrides("evals"))
         m = _SCORE_RE.search(str(out))
         if not m:
             raise ValueError("judge returned no score")

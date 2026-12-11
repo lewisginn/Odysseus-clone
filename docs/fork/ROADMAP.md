@@ -75,12 +75,15 @@ Built: the Queue tab's **Ready to merge** panel (`src/selfimprove/integration.py
 
 **Approach.** The Queue tab gets a "Ready to merge" section: the commits on the integration branch not yet in HEAD, each with its diff. "Merge into <current branch>" runs `git merge --ff-only` in the running checkout, then tells you to restart. Refuse it if the working tree is dirty. Log it to Activity.
 
-## 6. Second machine (8–12 GB card, 7–8B model)
+## 6. Second machine (8–12 GB card, 7–8B model) (done)
 
-The hooks already exist (Settings → Background model, `ODYSSEUS_BG_*`). Remaining:
-- A health indicator in Settings: last successful background call, and its latency.
-- Prefer the second machine for research and evals. Keep queue implementation on the 4080's larger model, through a per-job model override (`research`, `evals`, `implement`). Use a small table in Settings instead of one model for everything.
-- Document `OLLAMA_HOST=0.0.0.0`, the Windows firewall rule for 11434, and the LAN-only binding.
+Built: Settings → Background model, `ODYSSEUS_BG_*`, a health line under it (last
+Test of the saved model, its latency, marked stale when the setting changes), and
+per-job models (`rewrite`, `evals`, `research`, `implement`) that fall back to the
+background model. Setup steps for the second PC (`OLLAMA_HOST`, a LAN-only firewall
+rule) are in `docs/fork/SECOND_MACHINE.md`.
+
+Still open: record health from real background calls too, not only from Test.
 
 ## 7. Theming to match Lewis's example GUIs (token layer done)
 

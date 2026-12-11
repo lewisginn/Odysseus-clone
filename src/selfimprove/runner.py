@@ -443,7 +443,7 @@ def build_impl_messages(proposal: Dict[str, Any], path: str, current: Optional[s
 def model_implementer(owner: Optional[str] = None, repo: Path = REPO_ROOT) -> Implement:
     from src.selfimprove.rewrite import model_complete
 
-    complete = model_complete(owner, max_tokens=6000)
+    complete = model_complete(owner, max_tokens=6000, job="implement")
 
     async def implement(proposal, current):
         example_path = KIND_EXAMPLES.get(proposal["kind"])

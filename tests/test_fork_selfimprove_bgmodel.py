@@ -88,3 +88,78 @@ def test_connection_uses_only_that_endpoint(store, monkeypatch):
     res = asyncio.run(bgmodel.test_connection(URL, "qwen"))
     assert not res["ok"] and "refused" in res["error"]
     assert asyncio.run(bgmodel.test_connection())["ok"] is False   # nothing configured
+
+
+def test_job_override_beats_shared_model(store):
+    bgmodel.set_config(URL, "qwen2.5:7b")
+    assert bgmodel.get_config("implement")["source"] == "settings"   # inherits the shared one
+    cfg = bgmodel.set_job_config("implement", "http://localhost:11434/v1", "qwen2.5-coder:14b")
+    assert cfg == {"endpoint_url": "http://localhost:11434/v1", "model": "qwen2.5-coder:14b", "source": "job"}
+    assert bgmodel.overrides("implement")["override_model"] == "qwen2.5-coder:14b"
+    assert bgmodel.overrides("research")["override_model"] == "qwen2.5:7b"
+    assert evals._bg_overrides("evals")["override_model"] == "qwen2.5:7b"
+    assert bgmodel.overrides()["override_model"] == "qwen2.5:7b"
+    assert bgmodel.set_job_config("implement", "", "")["source"] == "settings"
+    assert store.get_setting(bgmodel.JOBS_KEY) in (None, {})
+
+
+def test_job_override_without_shared_model(store):
+    bgmodel.set_job_config("research", URL, "llama3.1:8b")
+    assert bgmodel.overrides("research") == {"override_url": URL, "override_model": "llama3.1:8b"}
+    assert bgmodel.overrides("evals") == {} and bgmodel.overrides() == {}
+
+
+def test_unknown_job_rejected(store):
+    with pytest.raises(bgmodel.BgModelError, match="unknown job"):
+        bgmodel.set_job_config("chat", URL, "m")
+    with pytest.raises(bgmodel.BgModelError, match="unknown job"):
+        bgmodel.get_config("nope")
+    with pytest.raises(bgmodel.BgModelError, match="both"):
+        bgmodel.set_job_config("evals", URL, "")
+
+
+def test_model_complete_routes_by_job(store, monkeypatch):
+    import src.task_endpoint as task_endpoint
+    from src.selfimprove import rewrite
+    seen = []
+
+    async def fake_call(messages, **kw):
+        seen.append(kw.get("override_model"))
+        return "ok"
+
+    monkeypatch.setattr(task_endpoint, "task_llm_call_async", fake_call)
+    bgmodel.set_config(URL, "shared")
+    bgmodel.set_job_config("implement", URL, "coder")
+    asyncio.run(rewrite.model_complete(job="implement")([]))
+    asyncio.run(rewrite.model_complete()([]))
+    asyncio.run(rewrite.model_complete(job="implement", override_model="explicit")([]))
+    assert seen == ["coder", "shared", "explicit"]
+
+
+def test_health_recorded_for_saved_model_only(store, monkeypatch):
+    import src.llm_core as llm_core
+    import src.task_endpoint as task_endpoint
+    monkeypatch.setattr(task_endpoint, "resolve_task_candidates", lambda **kw: [])
+
+    async def ok(cands, messages, **kw):
+        return "OK"
+
+    monkeypatch.setattr(llm_core, "llm_call_async_with_fallback", ok)
+    assert bgmodel.get_health() is None
+    asyncio.run(bgmodel.test_connection(URL, "unsaved"))
+    assert bgmodel.get_health() is None            # testing a draft is not the saved model's health
+    bgmodel.set_config(URL, "qwen")
+    asyncio.run(bgmodel.test_connection())
+    h = bgmodel.get_health()
+    assert h["ok"] and h["model"] == "qwen" and not h["stale"]
+
+    async def down(cands, messages, **kw):
+        raise ConnectionError("refused")
+
+    monkeypatch.setattr(llm_core, "llm_call_async_with_fallback", down)
+    asyncio.run(bgmodel.test_connection())
+    assert bgmodel.get_health()["ok"] is False
+    bgmodel.set_config(URL, "other")
+    assert bgmodel.get_health()["stale"] is True
+    cfg = bgmodel.all_config()
+    assert set(cfg["jobs"]) == set(bgmodel.JOBS) and cfg["jobs"]["evals"]["label"]

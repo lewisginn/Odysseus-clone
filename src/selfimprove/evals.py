@@ -35,6 +35,9 @@ BUNDLED_EVALS_DIR = os.path.join(
 )
 USER_EVALS_DIR = os.path.join(DATA_DIR, "selfimprove", "evals")
 JUDGE_TOLERANCE = 0.05
+NO_MODEL_MARKER = "No LLM endpoint available"
+NO_MODEL_REASON = ("no model connected: add one with /setup in chat or in "
+                   "Settings -> Add Models, then evaluate again")
 CHECK_TYPES = {"contains", "not_contains", "regex", "not_regex", "max_chars", "min_chars"}
 
 Generate = Callable[[str, str], Awaitable[str]]          # (system_text, prompt) -> reply
@@ -140,6 +143,16 @@ async def run_eval(candidate_text: str, baseline_text: str, cases: List[EvalCase
     reasons = []
     if not cases:
         reasons.append("no eval cases loaded")
+    # A failed generation proves nothing about either side, so any error fails
+    # the run. Without this, a dead model fails both sides equally and the
+    # candidate would "pass" with no regressions.
+    errors = [side["error"] for r in results for side in (r["candidate"], r["baseline"])
+              if side["error"]]
+    if errors:
+        if any(NO_MODEL_MARKER in e for e in errors):
+            reasons.append(NO_MODEL_REASON)
+        else:
+            reasons.append(f"{len(errors)} generation(s) failed, e.g. {errors[0][:200]}")
     regressions = [r["id"] for r in results if r["regressed"]]
     if regressions:
         reasons.append("regressed cases: " + ", ".join(regressions))

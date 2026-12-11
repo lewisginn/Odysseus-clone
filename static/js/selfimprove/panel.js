@@ -4,18 +4,13 @@
 // Self-wiring: binds #rail-selfimprove itself, so upstream app.js is untouched.
 
 import { makeWindowDraggable } from '../windowDrag.js';
+import { esc, versionRow } from './render.js';
 
 const API = `${window.location.origin}/api/selfimprove`;
 const MODAL_ID = 'selfimprove-modal';
 let _pollTimer = null;
 let _escHandler = null;
 const _openDiffs = new Set();
-
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[c]));
-}
 
 async function api(path, opts = {}) {
   const res = await fetch(`${API}${path}`, {
@@ -37,51 +32,6 @@ function setStatus(msg, isError = false) {
   if (!el) return;
   el.textContent = msg || '';
   el.style.color = isError ? 'var(--red)' : 'var(--fg)';
-}
-
-function evalBadge(ev) {
-  if (!ev) return '<span style="opacity:.6">not evaluated</span>';
-  const s = ev.summary || {};
-  const color = ev.passed ? 'var(--green)' : 'var(--red)';
-  const detail = ev.passed
-    ? `${s.cases ?? 0} cases, ${s.candidate_failed_checks ?? 0} failed checks`
-    : (ev.reasons || []).join('; ');
-  return `<span style="color:${color}">${ev.passed ? 'eval passed' : 'eval failed'}</span>`
-    + `<span style="opacity:.7"> · ${esc(detail)}</span>`;
-}
-
-function versionRow(v, running) {
-  const when = v.created_at ? new Date(v.created_at + 'Z').toLocaleString() : '';
-  const actions = [];
-  actions.push(`<button class="memory-toolbar-btn" data-act="diff" data-id="${v.id}">Diff</button>`);
-  if (v.status === 'candidate') {
-    actions.push(running
-      ? '<span style="opacity:.7">evaluating…</span>'
-      : `<button class="memory-toolbar-btn" data-act="evaluate" data-id="${v.id}">Evaluate</button>`);
-    if (v.eval && v.eval.passed) {
-      actions.push(`<button class="memory-toolbar-btn active" data-act="promote" data-id="${v.id}">Promote</button>`);
-    } else if (v.source === 'manual') {
-      actions.push(`<button class="memory-toolbar-btn" data-act="force" data-id="${v.id}">Promote without eval</button>`);
-    }
-    actions.push(`<button class="memory-toolbar-btn danger" data-act="reject" data-id="${v.id}">Reject</button>`);
-  }
-  if (v.status === 'retired') {
-    actions.push(`<button class="memory-toolbar-btn" data-act="rollback" data-id="${v.id}">Roll back to this</button>`);
-  }
-  const statusColor = v.is_live ? 'var(--green)' : (v.status === 'rejected' ? 'var(--red)' : 'var(--fg)');
-  const diffOpen = _openDiffs.has(v.id);
-  return `
-    <div style="border:1px solid var(--border);border-radius:6px;padding:8px;display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap">
-        <strong>v${v.number}</strong>
-        <span style="color:${statusColor}">${v.is_live ? 'live' : esc(v.status)}</span>
-        <span style="opacity:.7">${esc(v.source)} · ${esc(when)}</span>
-        <span style="flex:1"></span>${actions.join('')}
-      </div>
-      ${v.rationale ? `<div style="opacity:.85">${esc(v.rationale)}</div>` : ''}
-      ${v.status === 'candidate' || v.eval ? `<div>${evalBadge(v.eval)}</div>` : ''}
-      <pre data-diff="${v.id}" style="display:${diffOpen ? 'block' : 'none'};margin:0;max-height:240px;overflow:auto;background:var(--hl-bg);color:var(--hl-fg);padding:6px;border-radius:4px;white-space:pre-wrap">${esc(v.diff || '(no change)')}</pre>
-    </div>`;
 }
 
 async function render() {
@@ -116,7 +66,7 @@ async function render() {
     </div>
     <div id="si-status" style="min-height:1.2em"></div>
     <div style="display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;flex:1">
-      ${versions.length ? versions.map(v => versionRow(v, running.includes(v.id))).join('') : '<div style="opacity:.6">No versions yet.</div>'}
+      ${versions.length ? versions.map(v => versionRow(v, running.includes(v.id), _openDiffs.has(v.id))).join('') : '<div style="opacity:.6">No versions yet.</div>'}
     </div>`;
   document.getElementById('si-text').value = keepDraft ?? (live ? live.text : '');
   clearTimeout(_pollTimer);

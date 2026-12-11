@@ -1,0 +1,178 @@
+"""Browser coverage for the fork's Self-Improve panel and first-run prompt.
+
+The page is a minimal harness: static/ is served from disk via request
+interception and every /api/ call is mocked, so no app server is needed.
+Skips when node or the playwright package is not available.
+"""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_RESOLVE = r"""
+function loadPlaywright() {
+  for (const name of ['playwright', '@playwright/test']) {
+    try { return require(name); } catch (_) {}
+  }
+  return null;
+}
+"""
+
+
+def _playwright_available() -> bool:
+    if shutil.which("node") is None:
+        return False
+    probe = _RESOLVE + "process.exit(loadPlaywright() ? 0 : 1);"
+    try:
+        return subprocess.run(["node", "-e", probe], cwd=ROOT, timeout=30).returncode == 0
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _playwright_available(),
+                                reason="node with the playwright package is required")
+
+HARNESS = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<form id="chat-form"></form><textarea id="message"></textarea>
+<button id="user-bar-settings">settings</button>
+<div id="tool-selfimprove-btn">Self-Improve</div>
+<script type="module" src="/static/js/selfimprove/panel.js"></script>
+<script type="module" src="/static/js/selfimprove/firstRun.js"></script>
+</body></html>"""
+
+
+def _run(scenario_js: str) -> dict:
+    script = _RESOLVE + r"""
+const fs = require('fs'); const path = require('path');
+const ROOT = process.argv[1];
+const HARNESS = process.argv[2];
+(async () => {
+  const { chromium } = loadPlaywright();
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  const calls = [];
+  const state = { endpoints: { status: 200, body: [] }, instructions: null };
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.route('http://fork.test/**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: HARNESS });
+    if (url.pathname.startsWith('/static/')) {
+      const file = path.join(ROOT, url.pathname);
+      if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(file) });
+    }
+    calls.push({ method: req.method(), path: url.pathname, body: req.postData() });
+    if (url.pathname === '/api/model-endpoints') {
+      return route.fulfill({ status: state.endpoints.status, contentType: 'application/json',
+                             body: JSON.stringify(state.endpoints.body) });
+    }
+    if (url.pathname === '/api/selfimprove/instructions' && req.method() === 'GET') {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(state.instructions) });
+    }
+    return route.fulfill({ contentType: 'application/json', body: '{}' });
+  });
+  const result = {};
+  try {
+""" + scenario_js + r"""
+  } catch (e) { result.exception = String(e); }
+  result.calls = calls; result.errors = errors;
+  console.log(JSON.stringify(result));
+  await browser.close();
+})();
+"""
+    proc = subprocess.run(["node", "-e", script, str(ROOT), HARNESS], cwd=ROOT,
+                          capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert "exception" not in out, out
+    assert out["errors"] == [], out["errors"]
+    return out
+
+
+def test_connect_prompt_shows_with_no_endpoints_and_can_be_silenced():
+    out = _run(r"""
+    await page.goto('http://fork.test/');
+    await page.waitForSelector('#fork-connect-model-card', { timeout: 5000 });
+    result.text = await page.textContent('#fork-connect-model-card');
+    await page.click('#fork-connect-model-card [data-act="never"]');
+    result.goneAfterNever = (await page.$('#fork-connect-model-card')) === null;
+    await page.reload();
+    await page.waitForTimeout(1800);
+    result.shownAfterReload = (await page.$('#fork-connect-model-card')) !== null;
+    """)
+    assert "http://localhost:11434/v1" in out["text"]
+    assert "does not pick one" in out["text"]
+    assert out["goneAfterNever"] is True
+    assert out["shownAfterReload"] is False
+
+
+def test_connect_prompt_hidden_for_non_admin_and_when_endpoint_exists():
+    out = _run(r"""
+    state.endpoints = { status: 403, body: { detail: 'Admin only' } };
+    await page.goto('http://fork.test/');
+    await page.waitForTimeout(1800);
+    result.nonAdmin = (await page.$('#fork-connect-model-card')) !== null;
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.reload();
+    await page.waitForTimeout(1800);
+    result.withEndpoint = (await page.$('#fork-connect-model-card')) !== null;
+    """)
+    assert out["nonAdmin"] is False
+    assert out["withEndpoint"] is False
+
+
+def test_open_setup_guide_submits_setup_command():
+    out = _run(r"""
+    await page.goto('http://fork.test/');
+    await page.evaluate(() => {
+      window.__submitted = null;
+      document.getElementById('chat-form').addEventListener('submit', (e) => {
+        e.preventDefault(); window.__submitted = document.getElementById('message').value;
+      });
+    });
+    await page.waitForSelector('#fork-connect-model-card', { timeout: 5000 });
+    await page.click('#fork-connect-model-card [data-act="setup"]');
+    result.submitted = await page.evaluate(() => window.__submitted);
+    """)
+    assert out["submitted"] == "/setup"
+
+
+def test_panel_lists_versions_and_promotes_passing_candidate():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    state.instructions = {
+      track: { name: 'assistant', pinned: false, enabled: true, live_version_id: 'v1' },
+      evals_running: [],
+      versions: [
+        { id: 'v2', number: 2, status: 'candidate', source: 'feedback', is_live: false,
+          text: 'two', diff: '-one\n+two', rationale: 'be terser',
+          eval: { passed: true, reasons: [], summary: { cases: 6, candidate_failed_checks: 0 } } },
+        { id: 'v1', number: 1, status: 'live', source: 'manual', is_live: true,
+          text: 'one', diff: '+one', rationale: '' },
+      ],
+    };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.waitForSelector('#selfimprove-modal .si-version');
+    result.textarea = await page.inputValue('#si-text');
+    result.v2Buttons = await page.$$eval('[data-version="v2"] button[data-act]', b => b.map(x => x.dataset.act));
+    await page.click('[data-version="v2"] button[data-act="diff"]');
+    result.diffVisible = await page.isVisible('pre[data-diff="v2"]');
+    await page.click('[data-version="v2"] button[data-act="promote"]');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    result.closed = (await page.$('#selfimprove-modal')) === null;
+    """)
+    assert out["textarea"] == "one"
+    assert out["v2Buttons"] == ["diff", "evaluate", "promote", "reject"]
+    assert out["diffVisible"] is True
+    promote = [c for c in out["calls"] if c["path"].endswith("/v2/promote")]
+    assert promote and json.loads(promote[0]["body"]) == {"force": False}
+    assert out["closed"] is True

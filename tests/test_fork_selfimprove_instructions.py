@@ -250,3 +250,20 @@ def test_app_api_blocks_selfimprove_prefix():
     from src.tools.system import _APP_API_BLOCKLIST_PREFIXES
     assert any("/api/selfimprove/instructions/x/promote".startswith(p)
                for p in _APP_API_BLOCKLIST_PREFIXES)
+
+
+def test_eval_fails_when_both_sides_error():
+    # Regression: a dead model fails both sides equally; that must not "pass".
+    async def generate(system_text, prompt):
+        raise RuntimeError("connection refused")
+    report = asyncio.run(evals.run_eval("new", "old", CASES, generate))
+    assert not report["passed"]
+    assert "generation(s) failed" in report["reasons"][0]
+
+
+def test_eval_reports_missing_model_clearly():
+    async def generate(system_text, prompt):
+        raise RuntimeError("No LLM endpoint available for background task")
+    report = asyncio.run(evals.run_eval("new", "old", CASES, generate))
+    assert not report["passed"]
+    assert report["reasons"] == [evals.NO_MODEL_REASON]

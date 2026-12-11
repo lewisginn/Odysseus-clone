@@ -272,6 +272,11 @@ SKILL_WITH_FENCE = GOOD_SKILL + "\n```bash\nverilator --lint-only top.sv\n```\n"
     (SKILL_WITH_FENCE, SKILL, SKILL_WITH_FENCE),                     # inner fence untouched
     ("Below is the skill\n" + GOOD_SKILL, SKILL, GOOD_SKILL),
     ("The SKILL.md for sv-lint\n\n" + GOOD_SKILL, SKILL, GOOD_SKILL),
+    # A file that merely starts with a chatter-like word keeps every line.
+    ("ok = 1\nprint(ok)", "a.py", "ok = 1\nprint(ok)\n"),
+    ("Okay, this tool lints SystemVerilog.\n\nUsage below.", "README.md",
+     "Okay, this tool lints SystemVerilog.\n\nUsage below.\n"),
+    ("Sure thing\n```py\nx = 1\n```", "a.py", "x = 1\n"),
 ])
 def test_strip_fences_cases(reply, path, expected):
     assert RN.strip_fences(reply, path) == expected

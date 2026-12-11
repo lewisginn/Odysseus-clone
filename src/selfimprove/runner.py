@@ -545,10 +545,17 @@ def strip_fences(text: str, path: str = "") -> str:
     ("Here is the file:"), an outer code fence and commentary after it."""
     text = re.sub(r"<think>.*?</think>", "", str(text or ""), flags=re.S).strip("\n")
     lines = text.split("\n")
-    dropped = 0
-    while lines and dropped < 3 and (not lines[0].strip() or _CHATTER_RE.match(lines[0].strip())):
-        lines.pop(0)
+    # Drop up to three lines of lead-in chatter, but only when the file itself
+    # clearly starts after them (a fence, or SKILL.md front matter): a real
+    # file may begin "ok = 1" or "Okay, ..." and must not lose that line.
+    rest, dropped = list(lines), 0
+    while rest and dropped < 3 and (not rest[0].strip() or _CHATTER_RE.match(rest[0].strip())):
+        rest.pop(0)
         dropped += 1
+    if dropped and rest and (
+            _FENCE_LINE_RE.match(rest[0])
+            or (Path(path).name == "SKILL.md" and rest[0].strip() == "---")):
+        lines = rest
     if lines and _FENCE_LINE_RE.match(lines[0]):
         closes = [i for i, line in enumerate(lines) if i > 0 and line.strip() == "```"]
         if closes:

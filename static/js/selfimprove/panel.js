@@ -54,6 +54,16 @@ async function render() {
   }
 }
 
+async function runAction(control) {
+  lastStatus = null;
+  try {
+    const rerender = await current.onAction(control.dataset.act, control.dataset.id, body(), ctx);
+    if (rerender) await render();
+  } catch (err) {
+    ctx.setStatus(err.message, true);
+  }
+}
+
 function renderTabs(modal) {
   modal.querySelector('.memory-tabs').innerHTML = TABS.map(t =>
     `<button class="memory-tab ${t === current ? 'active' : ''}" data-tab="${t.id}" role="tab" aria-selected="${t === current}">${esc(t.label)}</button>`).join('');
@@ -106,14 +116,12 @@ export function open(tabId) {
     const tabBtn = e.target.closest('button[data-tab]');
     if (tabBtn) { switchTab(tabBtn.dataset.tab); return; }
     const btn = e.target.closest('button[data-act], input[type="checkbox"][data-act]');
-    if (!btn) return;
-    lastStatus = null;
-    try {
-      const rerender = await current.onAction(btn.dataset.act, btn.dataset.id, body(), ctx);
-      if (rerender) await render();
-    } catch (err) {
-      ctx.setStatus(err.message, true);
-    }
+    if (btn) await runAction(btn);
+  });
+  // Selects act on change, not click (a click only opens the list).
+  modal.addEventListener('change', async (e) => {
+    const sel = e.target.closest('select[data-act]');
+    if (sel) await runAction(sel);
   });
   escHandler = (e) => {
     if (e.key !== 'Escape') return;

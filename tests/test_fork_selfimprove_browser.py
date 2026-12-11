@@ -578,3 +578,33 @@ def test_settings_research_page_reading_toggle():
     assert out["before"] is False and out["after"] is True and out["final"] is False
     puts = [json.loads(c["body"]) for c in out["calls"] if c["path"] == "/api/selfimprove/settings/research"]
     assert puts == [{"fetch_pages": True}, {"fetch_pages": False}]
+
+
+def test_appearance_presets_preview_and_apply():
+    out = _run(r"""
+    state.endpoints = { status: 200, body: [{ id: 'e1' }] };
+    await page.goto('http://fork.test/');
+    await page.click('#tool-selfimprove-btn');
+    await page.click('button[data-tab="settings"]');
+    await page.waitForSelector('#si-look-form [name="preset"]');
+    result.initial = await page.inputValue('#si-look-form [name="preset"]');
+    result.options = await page.$$eval('#si-look-form [name="preset"] option', os => os.map(o => o.value));
+    await page.selectOption('#si-look-form [name="preset"]', 'sharp');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent.startsWith('Previewing'));
+    result.form = await page.evaluate(() => {
+      const f = document.getElementById('si-look-form');
+      return [f.radius.value, f.density.value, f.font.value, document.getElementById('si-look-radius-val').textContent];
+    });
+    result.preview = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ui-radius').trim());
+    result.saved = await page.evaluate(() => localStorage.getItem('odysseus-fork-ui-tokens'));
+    await page.click('[data-act="look-save"]');
+    await page.waitForFunction(() => document.getElementById('si-status').textContent === 'Appearance saved.');
+    await page.waitForSelector('#si-look-form [name="preset"]');
+    result.afterApply = await page.inputValue('#si-look-form [name="preset"]');
+    """)
+    assert out["initial"] == "default"
+    assert out["options"] == ["", "default", "sharp", "soft", "dense"]
+    assert out["form"][:2] == ["0", "compact"] and "monospace" in out["form"][2] and out["form"][3] == "0px"
+    assert out["preview"] == "0px"
+    assert out["saved"] is None            # previewing does not save
+    assert out["afterApply"] == "sharp"

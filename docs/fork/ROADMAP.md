@@ -88,7 +88,7 @@ Still open: record health from real background calls too, not only from Test.
 
 ## 7. Theming to match Lewis's example GUIs (token layer done)
 
-Built: `static/css/selfimprove.css` holds every size, radius and font of the Self-Improve UI as `--ui-*` tokens. The JS only emits classes. Still open: theme presets that set those tokens, and bringing upstream components onto them.
+Built: `static/css/selfimprove.css` holds every size, radius and font of the Self-Improve UI as `--ui-*` tokens. The JS only emits classes. Presets (Default, Sharp, Soft, Dense) are data in `static/js/selfimprove/themes/presets.json`; Settings → Appearance previews one on select and saves on Apply. A `config` proposal may add presets there. Still open: a preset per reference GUI once Lewis supplies them, colour overrides, and bringing upstream components onto the tokens.
 
 
 **Why.** Lewis will supply reference GUIs. Upstream's theme system already centralises colours in `static/css/00-tokens.css` and presets in `static/js/theme.js`.

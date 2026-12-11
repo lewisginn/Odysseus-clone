@@ -8,6 +8,8 @@ import { AUTOMATIONS, automationRow, automationTaskBody, esc, healthText, jobRow
 export const id = 'settings';
 export const label = 'Settings';
 
+let lastPresets = [];
+
 
 export function sourceText(bg) {
   if (bg.source === 'settings') return `Set here: <code>${esc(bg.model)}</code> at <code>${esc(bg.endpoint_url)}</code>`;
@@ -17,10 +19,12 @@ export function sourceText(bg) {
 }
 
 export async function render(el) {
-  const [settings, tasks] = await Promise.all([
+  const [settings, tasks, presets] = await Promise.all([
     api('/settings'),
     api('/api/tasks').then(r => r.tasks || []).catch(() => null),
+    appearance.loadPresets(),
   ]);
+  lastPresets = presets;
   const bg = settings.bg_model;
   const jobs = settings.jobs || {};
   const health = bg.source === 'default' ? null : healthText(settings.health);
@@ -64,6 +68,11 @@ export async function render(el) {
       <div style="margin-top:6px"><strong>Appearance</strong></div>
       <div class="si-muted">Shape and spacing of the Self-Improve UI. Colours follow your Odysseus theme.</div>
       <form id="si-look-form" class="si-grid-form">
+        ${presets.length ? `<label>Preset
+          <select name="preset" class="si-field" data-act="look-preset">
+            <option value="">Custom</option>${presets.map(p =>
+              `<option value="${esc(p.id)}"${p.id === appearance.matchPreset(look, presets) ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}
+          </select></label>` : ''}
         <label>Corner radius <span id="si-look-radius-val">${look.radius}px</span>
           <input name="radius" type="range" min="0" max="16" step="1" value="${look.radius}"></label>
         <label>Density
@@ -123,6 +132,18 @@ export async function onAction(act, _id, el, ctx) {
     await api(`/api/tasks/${encodeURIComponent(_id)}`, { method: 'DELETE' });
     ctx.setStatus('Removed.');
     return true;
+  }
+  if (act === 'look-preset') {
+    const f = el.querySelector('#si-look-form');
+    const p = lastPresets.find(x => x.id === f.preset.value);
+    if (!p) return false;
+    f.radius.value = p.radius;
+    f.density.value = p.density;
+    f.font.value = p.font;
+    el.querySelector('#si-look-radius-val').textContent = `${p.radius}px`;
+    appearance.apply(p);   // preview; Apply saves it
+    ctx.setStatus(`Previewing ${p.label}. Apply to keep it.`);
+    return false;
   }
   if (act === 'look-save') {
     const f = el.querySelector('#si-look-form');

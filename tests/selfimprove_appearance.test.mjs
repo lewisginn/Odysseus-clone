@@ -40,3 +40,45 @@ test('save, load and reset round-trip through storage', () => {
   reset(st);
   assert.equal(st.getItem(STORAGE_KEY), null);
 });
+
+import { readFileSync } from 'node:fs';
+import { normalizePresets, loadPresets, matchPreset, PRESETS_URL } from '../static/js/selfimprove/appearance.js';
+
+test('bundled presets are valid and unique', () => {
+  const data = JSON.parse(readFileSync(new URL('../static/js/selfimprove/themes/presets.json', import.meta.url)));
+  const presets = normalizePresets(data);
+  assert.equal(presets.length, data.presets.length);
+  assert.equal(presets[0].id, 'default');
+  assert.equal(new Set(presets.map(p => p.id)).size, presets.length);
+});
+
+test('normalizePresets drops bad ids, duplicates and unsafe fonts', () => {
+  const out = normalizePresets({ presets: [
+    { id: 'ok', label: 'OK', radius: 99, density: 'huge', font: 'Inter' },
+    { id: 'ok', label: 'dup' },
+    { id: '../x', label: 'bad id' },
+    { id: 'css', font: 'x;} body{display:none' },
+    null,
+  ] });
+  assert.deepEqual(out, [
+    { id: 'ok', label: 'OK', radius: 16, density: 'normal', font: 'Inter' },
+    { id: 'css', label: 'css', radius: 6, density: 'normal', font: '' },
+  ]);
+  assert.deepEqual(normalizePresets(null), []);
+  assert.deepEqual(normalizePresets({ presets: 'no' }), []);
+});
+
+test('loadPresets survives a missing or broken file', async () => {
+  const seen = [];
+  const ok = await loadPresets(async (url) => { seen.push(url); return { ok: true, json: async () => ({ presets: [{ id: 'a' }] }) }; });
+  assert.deepEqual(seen, [PRESETS_URL]);
+  assert.equal(ok[0].id, 'a');
+  assert.deepEqual(await loadPresets(async () => ({ ok: false })), []);
+  assert.deepEqual(await loadPresets(async () => { throw new Error('offline'); }), []);
+});
+
+test('matchPreset finds the preset the settings equal', () => {
+  const presets = normalizePresets({ presets: [{ id: 'a', radius: 0, density: 'compact' }, { id: 'b', radius: 12 }] });
+  assert.equal(matchPreset({ radius: 0, density: 'compact', font: '' }, presets), 'a');
+  assert.equal(matchPreset({ radius: 3 }, presets), '');
+});

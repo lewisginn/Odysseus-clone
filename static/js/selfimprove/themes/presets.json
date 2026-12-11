@@ -1,0 +1,9 @@
+{
+  "presets": [
+    {"id": "default", "label": "Default", "radius": 6, "density": "normal", "font": ""},
+    {"id": "sharp", "label": "Sharp (terminal)", "radius": 0, "density": "compact",
+     "font": "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace"},
+    {"id": "soft", "label": "Soft", "radius": 12, "density": "roomy", "font": ""},
+    {"id": "dense", "label": "Dense", "radius": 4, "density": "compact", "font": ""}
+  ]
+}

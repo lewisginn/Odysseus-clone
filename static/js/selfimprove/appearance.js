@@ -36,6 +36,39 @@ export function tokensFor(settings) {
   return out;
 }
 
+// Presets live in themes/presets.json, data only, so a "config" proposal can
+// add one through the queue (that folder is in its allowed paths).
+export const PRESETS_URL = '/static/js/selfimprove/themes/presets.json';
+const PRESET_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+export function normalizePresets(data) {
+  const out = [];
+  const seen = new Set();
+  for (const p of (data && Array.isArray(data.presets) ? data.presets : [])) {
+    if (!p || !PRESET_ID_RE.test(String(p.id)) || seen.has(p.id)) continue;
+    seen.add(p.id);
+    out.push({ id: p.id, label: String(p.label || p.id).slice(0, 60), ...normalize(p) });
+  }
+  return out;
+}
+
+export async function loadPresets(fetchFn = globalThis.fetch) {
+  try {
+    const res = await fetchFn(PRESETS_URL, { cache: 'no-cache' });
+    if (!res.ok) return [];
+    return normalizePresets(await res.json());
+  } catch (_) {
+    return [];
+  }
+}
+
+// Which preset the current settings match, if any.
+export function matchPreset(settings, presets) {
+  const s = normalize(settings);
+  const hit = presets.find(p => p.radius === s.radius && p.density === s.density && p.font === s.font);
+  return hit ? hit.id : '';
+}
+
 export function load(storage = globalThis.localStorage) {
   try { return normalize(JSON.parse(storage.getItem(STORAGE_KEY) || '{}')); } catch (_) { return { ...DEFAULTS }; }
 }

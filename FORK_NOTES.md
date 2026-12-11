@@ -64,10 +64,11 @@ The repo is public. `data/`, `.env`, `logs/` and `*.db` are gitignored and must 
 | 3. Self-rewrite | Thumbs and notes on replies, then a rewrite cycle. The draft is screened, evaluated against the live version, and promoted only if it passes (never when pinned). | `feedback.py`, `rewrite.py`, `static/js/selfimprove/feedback.js` |
 | 4. Proposals and queue | Proposal store. Approval freezes a hash of title, plan, files and kind. Reorder, hold, pause. | `proposals.py`, Proposals and Queue tabs |
 | 5. Research | Read-only research: plans queries, searches through the configured provider (SearXNG), optionally reads the top result pages (Settings, off by default), and drafts up to 3 proposals. | `research.py` |
-| 6. Queue runner | Git worktree per item. The model writes only the approved files. Gates: policy, syntax, tests, evals. Fast-forward merge into an integration branch. | `runner.py`, `policy.py` |
+| 6. Queue runner | Git worktree per item. The model writes only the approved files. Gates: policy, syntax, tests, mcp, evals, plus the plan's acceptance checks. Fast-forward merge into an integration branch, then a reviewed Merge button. | `runner.py`, `policy.py`, `acceptance.py`, `integration.py` |
 | 7. Background model | The model and host for background work can be set in Settings or with `ODYSSEUS_BG_*`, separately from the chat model; each job (rewrite, evals, research, implement) can override it; the last Test is shown as its health. See `docs/fork/SECOND_MACHINE.md` | `bgmodel.py`, Settings tab |
 | — | Approved skills ship from `resources/fork_skills/` | `src/selfimprove/skills.py` |
 | — | One-click scheduling of research, the queue and refinement | Settings → Automation |
+| — | Theme tokens for the Self-Improve UI (`--ui-*`), with presets as data and per-browser appearance settings | `static/css/selfimprove.css`, `appearance.js`, `themes/presets.json` |
 
 ### Scheduled actions
 

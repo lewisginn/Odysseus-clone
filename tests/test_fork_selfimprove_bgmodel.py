@@ -191,3 +191,28 @@ def test_real_calls_record_each_jobs_last_outcome(store, monkeypatch):
 def test_record_call_ignores_unknown_jobs(store):
     bgmodel.record_call("nope", True)
     assert bgmodel.last_calls() == {}
+
+
+def test_eval_generate_and_judge_ignore_reasoning(store, monkeypatch):
+    import src.task_endpoint as te
+    replies = iter(["<think>As an AI I should say the score is 0.1 here</think>Short answer.",
+                    '<think>maybe "score": 0.1?</think>{"score": 0.9, "why": "ok"}'])
+
+    async def fake(messages, **kw):
+        return next(replies)
+
+    monkeypatch.setattr(te, "task_llm_call_async", fake)
+    assert asyncio.run(evals.model_generate()("sys", "hi")) == "Short answer."
+    assert asyncio.run(evals.model_judge()("r", "p", "a")) == 0.9
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("<think>x</think>answer", "answer"),
+    ("reasoning without an opening tag</think>\nanswer", "answer"),
+    ("answer<think>cut off reasoning", "answer"),
+    ("plain answer", "plain answer"),
+    ("", ""),
+])
+def test_strip_think(raw, expected):
+    from src.selfimprove.jsonreply import strip_think
+    assert strip_think(raw) == expected

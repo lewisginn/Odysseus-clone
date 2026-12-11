@@ -6,6 +6,19 @@ import re
 from typing import Any, Dict, Iterable
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
+# Some servers drop the opening tag and send only "...reasoning</think>answer".
+_LEADING_THINK_RE = re.compile(r"\A.*?</think>", re.S)
+
+
+def strip_think(text: Any) -> str:
+    """The reply without reasoning: <think> blocks, a reasoning prefix that only has
+    a closing tag, and an unclosed <think> left by a cut-off reply."""
+    out = _THINK_RE.sub("", str(text or ""))
+    if "</think>" in out:
+        out = _LEADING_THINK_RE.sub("", out)
+    if "<think>" in out:
+        out = out.split("<think>", 1)[0]
+    return out.strip()
 
 
 def extract_object(reply: Any, required: Iterable[str] = ()) -> Dict[str, Any]:
@@ -16,7 +29,7 @@ def extract_object(reply: Any, required: Iterable[str] = ()) -> Dict[str, Any]:
     This tries a decode at each ``{`` instead and keeps the first object that
     parses (and carries the required keys).
     """
-    text = _THINK_RE.sub("", str(reply or ""))
+    text = strip_think(reply)
     need = tuple(required)
     decoder = json.JSONDecoder()
     first_error = None

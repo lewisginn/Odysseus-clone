@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from src.constants import DATA_DIR
+from src.selfimprove.jsonreply import strip_think
 
 logger = logging.getLogger(__name__)
 
@@ -364,8 +365,10 @@ def model_generate(owner: Optional[str] = None) -> Generate:
         if system_text:
             messages.append({"role": "system", "content": system_text})
         messages.append({"role": "user", "content": prompt})
-        return await tracked("evals", task_llm_call_async(
+        reply = await tracked("evals", task_llm_call_async(
             messages, owner=owner, temperature=0, max_tokens=1200, **_bg_overrides("evals")))
+        # Checks and the judge grade the answer, not the model's reasoning.
+        return strip_think(reply)
 
     return _generate
 
@@ -402,6 +405,6 @@ def model_judge(owner: Optional[str] = None) -> Judge:
         out = await tracked("evals", task_llm_call_async(
             [{"role": "user", "content": content}], owner=owner, temperature=0, max_tokens=200,
             **_bg_overrides("evals")))
-        return parse_score(out)
+        return parse_score(strip_think(out))
 
     return _judge

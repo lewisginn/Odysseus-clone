@@ -332,3 +332,10 @@ def test_run_check_refuses_unscreened_risky_regex_quickly():
 
 def test_bundled_cases_still_valid():
     assert len(evals.load_cases()) >= 1
+
+
+def test_char_limit_checks_need_numbers():
+    with pytest.raises(ValueError, match="needs a number"):
+        evals.validate_case({"id": "m", "prompt": "p", "checks": [{"type": "max_chars", "value": "abc"}]})
+    assert evals.run_check({"type": "max_chars", "value": "abc"}, "x") is False   # never raises
+    assert evals.run_check({"type": "min_chars", "value": "2"}, "xyz") is True

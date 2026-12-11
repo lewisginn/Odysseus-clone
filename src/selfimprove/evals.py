@@ -85,6 +85,11 @@ def validate_case(raw: Dict[str, Any]) -> EvalCase:
             raise ValueError(f"case {raw['id']}: unknown check type {c.get('type')!r}")
         if c["type"] in ("regex", "not_regex"):
             check_regex(c.get("value", ""))
+        if c["type"] in ("max_chars", "min_chars"):
+            try:
+                int(c.get("value"))
+            except (TypeError, ValueError):
+                raise ValueError(f"case {raw['id']}: {c['type']} needs a number") from None
     if not checks and not raw.get("rubric"):
         raise ValueError(f"case {raw['id']}: needs checks or a rubric")
     return EvalCase(id=str(raw["id"]), prompt=str(raw["prompt"]),
@@ -201,12 +206,6 @@ def save_case(raw: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("at most 20 checks per case")
     case = validate_case({"id": cid, "prompt": raw.get("prompt"), "checks": raw.get("checks") or [],
                           "rubric": raw.get("rubric") or ""})
-    for c in case.checks:
-        if c["type"] in ("max_chars", "min_chars"):
-            try:
-                int(c.get("value"))
-            except (TypeError, ValueError):
-                raise ValueError(f"{c['type']} needs a number") from None
     entry = {"id": case.id, "prompt": case.prompt, "checks": case.checks, "rubric": case.rubric}
     entries = [e for e in _read_editor() if e["id"] != cid]
     if len(entries) >= MAX_EDITOR_CASES:
@@ -248,10 +247,12 @@ def run_check(check: Dict[str, Any], reply: str) -> bool:
             return False
         found = re.search(str(value), reply[:MAX_REGEX_INPUT], re.I | re.M) is not None
         return found if kind == "regex" else not found
-    if kind == "max_chars":
-        return len(reply) <= int(value)
-    if kind == "min_chars":
-        return len(reply) >= int(value)
+    if kind in ("max_chars", "min_chars"):
+        try:
+            limit = int(value)
+        except (TypeError, ValueError):
+            return False
+        return len(reply) <= limit if kind == "max_chars" else len(reply) >= limit
     return False
 
 

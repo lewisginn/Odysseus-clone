@@ -42,9 +42,9 @@ Still open:
 - `wsl` backend for machines without Docker Desktop.
 - Build and run the real image on the 4080 box (`python:3.14.9-slim` base, same as upstream's image).
 
-## 3. Behavioural evals for MCP and core items (MCP smoke test and acceptance checks done)
+## 3. Behavioural evals for MCP and core items (done)
 
-Built: the `mcp` gate (handshake, tool list, schema checks) and per-proposal acceptance checks (a fenced `checks` block in the plan: prompt checks for skills, tool calls for MCP servers; see FORK_NOTES). Still open: the core-app smoke boot.
+Built: the `mcp` gate (handshake, tool list, schema checks), per-proposal acceptance checks (a fenced `checks` block in the plan: prompt checks for skills, tool calls for MCP servers; see FORK_NOTES), and the `smoke` gate for core items (boot the worktree app, GET a few routes, fail on startup errors or 5xx; verified against the real app both on the host and inside the Docker sandbox). Still open: a chat turn against the background model in the smoke run.
 
 
 **Why.** Today, only skills get an eval gate. MCP servers and core changes are gated by existing tests, which may not exercise the new code at all.

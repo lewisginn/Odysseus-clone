@@ -121,12 +121,37 @@ class RunnerConfig:
 
 # --- git -------------------------------------------------------------------
 
-def git(args: List[str], cwd: Path, *, check: bool = True, timeout: float = 120) -> str:
+def git(args: List[str], cwd: Path, *, check: bool = True, timeout: float = 120,
+        strip: bool = True) -> str:
     proc = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True,
                           timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     if check and proc.returncode != 0:
         raise RunnerError(f"git {' '.join(args[:2])} failed: {(proc.stderr or proc.stdout).strip()[:500]}")
-    return proc.stdout.strip()
+    return proc.stdout.strip() if strip else proc.stdout
+
+
+def changed_paths(wt: Path) -> List[str]:
+    """Every path git sees as changed or new in the worktree, renames as both sides.
+
+    Uses NUL-separated porcelain output, unstripped: the status columns can start
+    with a space (" M path"), and paths may contain spaces or quotes.
+    """
+    out = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], wt, strip=False)
+    entries = out.split("\0")
+    paths: List[str] = []
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status, path = entry[:2], entry[3:]
+        paths.append(path)
+        if "R" in status or "C" in status:   # -z puts the source path in the next entry
+            if i < len(entries) and entries[i]:
+                paths.append(entries[i])
+            i += 1
+    return paths
 
 
 def _checked_out_branches(repo: Path) -> List[str]:
@@ -390,6 +415,97 @@ def mcp_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig, timeout: flo
     return gate("mcp", not problems, detail)
 
 
+# --- core smoke boot ---------------------------------------------------------
+
+# Run by ``python -c`` in the worktree (in the sandbox if one is set): boot the
+# app on a free loopback port with auth on and a throwaway data dir, wait for
+# /api/health, then GET a few routes. Any 5xx, an early exit or no health in
+# time fails. Prints one JSON line.
+_SMOKE_DRIVER = r"""
+import json, os, socket, subprocess, sys, time, urllib.error, urllib.request
+
+boot_timeout = float(sys.argv[1])
+paths = json.loads(sys.argv[2])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+data = os.path.join(os.environ.get("TMPDIR") or "/tmp", "odysseus-smoke-%d" % port)
+os.makedirs(data, exist_ok=True)
+env = dict(os.environ, APP_BIND="127.0.0.1", APP_PORT=str(port), AUTH_ENABLED="true",
+           LOCALHOST_BYPASS="false", ODYSSEUS_DATA_DIR=data, NO_PROXY="*", no_proxy="*")
+log = open(os.path.join(data, "app.log"), "w")
+proc = subprocess.Popen([sys.executable, "app.py"], env=env, stdout=log, stderr=subprocess.STDOUT,
+                        stdin=subprocess.DEVNULL)
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def get(path):
+    try:
+        with opener.open("http://127.0.0.1:%d%s" % (port, path), timeout=15) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception as e:
+        return "error: %s" % (e,)
+
+out = {"port": port, "results": {}}
+try:
+    deadline = time.time() + boot_timeout
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            out["error"] = "the app exited during startup (code %s)" % proc.returncode
+            break
+        if get("/api/health") == 200:
+            out["boot_s"] = round(boot_timeout - (deadline - time.time()), 1)
+            break
+        time.sleep(0.5)
+    else:
+        out["error"] = "no healthy /api/health within %ds" % boot_timeout
+    if "error" not in out:
+        for p in paths:
+            out["results"][p] = get(p)
+        if proc.poll() is not None:
+            out["error"] = "the app exited while serving (code %s)" % proc.returncode
+finally:
+    proc.terminate()
+    try:
+        proc.wait(10)
+    except Exception:
+        proc.kill()
+    log.close()
+    with open(os.path.join(data, "app.log"), encoding="utf-8", errors="replace") as f:
+        out["log_tail"] = f.read()[-2000:]
+print(json.dumps(out))
+"""
+SMOKE_PATHS = ["/api/health", "/api/ready", "/", "/api/version", "/api/selfimprove/queue"]
+SMOKE_BOOT_TIMEOUT = 120.0
+
+
+def judge_smoke(out: Dict[str, Any]) -> List[str]:
+    """Problems in a smoke run: startup failure, or a 5xx / dead route."""
+    if out.get("error"):
+        return [out["error"]]
+    problems = []
+    for path, code in (out.get("results") or {}).items():
+        if not isinstance(code, int):
+            problems.append(f"GET {path}: {code}")
+        elif code >= 500:
+            problems.append(f"GET {path} returned {code}")
+    return problems
+
+
+def smoke_gate(wt: Path, proposal: Dict[str, Any], cfg: RunnerConfig) -> Dict[str, Any]:
+    paths = json.dumps(SMOKE_PATHS)
+    proc = run_limited([cfg.python, "-c", _SMOKE_DRIVER, str(SMOKE_BOOT_TIMEOUT), paths], wt,
+                       SMOKE_BOOT_TIMEOUT + 90, cfg.memory_mb, cfg.sandbox, cfg.python)
+    try:
+        out = json.loads(proc.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return gate("smoke", False, {"output": _tail(proc.stderr or proc.stdout)})
+    problems = judge_smoke(out)
+    if problems:
+        return gate("smoke", False, {"problems": problems, "log": _tail(out.get("log_tail", ""), 1500)})
+    codes = ", ".join(f"{p} {c}" for p, c in out["results"].items())
+    return gate("smoke", True, f"booted in {out.get('boot_s')}s; {codes}")
+
+
 # --- the model as implementer ------------------------------------------------
 
 _IMPL_SYSTEM = (
@@ -627,8 +743,7 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
             missing = [f for f in proposal["files"] if f not in written]
             if missing:
                 raise RunnerError(f"implementer produced no content for {', '.join(missing)}")
-            changed = [line[3:].strip().strip('"') for line in
-                       git(["status", "--porcelain", "--untracked-files=all"], wt).splitlines()]
+            changed = changed_paths(wt)
             violations = check_change(approved_files=proposal["files"], changed=changed,
                                       contents=written, plan=proposal["plan"], root=wt)
             gates.append(gate("policy", not violations, violations or "ok"))
@@ -644,6 +759,8 @@ async def run_item(pid: str, *, implement: Implement, evaluate: Evaluate,
                      lambda: tests_gate(wt, proposal, cfg)]
             if proposal["kind"] == "mcp":
                 steps.append(lambda: mcp_gate(wt, proposal, cfg))
+            if proposal["kind"] == "core":
+                steps.append(lambda: smoke_gate(wt, proposal, cfg))
             for step in steps:
                 g = await asyncio.to_thread(step)
                 gates.append(g)

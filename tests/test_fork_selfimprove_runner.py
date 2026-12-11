@@ -474,3 +474,75 @@ def test_restore_written_handles_replaced_paths(tmp_path):
     assert RN._restore_written(tmp_path, {"a/f.txt": "ok", "b.txt": "x", "c/new.txt": "y"}) == ["b.txt", "c/new.txt"]
     assert (tmp_path / "b.txt").read_text() == "x" and (tmp_path / "c" / "new.txt").read_text() == "y"
     assert RN._restore_written(tmp_path, None) == []
+
+
+FAKE_APP = '''import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+STATUS = {"/api/health": 200, "/": 200, "/api/version": 200, "/api/ready": 200,
+          "/api/selfimprove/queue": 401}
+STATUS.update(%(override)s)
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(STATUS.get(self.path, 404))
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+%(before)s
+HTTPServer(("127.0.0.1", int(os.environ["APP_PORT"])), H).serve_forever()
+'''
+SMOKE_PLAN = "1. Change app.py (an http.server on 127.0.0.1, network loopback only, reads os.environ)"
+
+
+def _core_item(store, repo, tmp_path, content, title):
+    pid = approved(store, title=title, files=("app.py",), kind="core", plan=SMOKE_PLAN)
+    return run(RN.run_item(pid, implement=impl({"app.py": content}), evaluate=evals_pass, store=store,
+                           cfg=cfg_for(repo, tmp_path)))
+
+
+def test_core_items_get_a_smoke_boot(repo, tmp_path, store):
+    res = _core_item(store, repo, tmp_path, FAKE_APP % {"override": "{}", "before": ""}, "Healthy")
+    assert any(g["name"] == "smoke" for g in res["gates"]), res["gates"]
+    smoke = next(g for g in res["gates"] if g["name"] == "smoke")
+    assert res["ok"], res
+    assert smoke["detail"].startswith("booted in") and "/api/selfimprove/queue 401" in smoke["detail"]
+
+    res = _core_item(store, repo, tmp_path, FAKE_APP % {"override": '{"/": 500}', "before": ""}, "Broken root")
+    assert any(g["name"] == "smoke" for g in res["gates"]), res
+    smoke = next(g for g in res["gates"] if g["name"] == "smoke")
+    assert not res["ok"] and smoke["detail"]["problems"] == ["GET / returned 500"]
+
+    res = _core_item(store, repo, tmp_path,
+                     FAKE_APP % {"override": "{}", "before": "raise RuntimeError('bad config')"}, "Crash")
+    smoke = next(g for g in res["gates"] if g["name"] == "smoke")
+    assert not res["ok"] and smoke["detail"]["problems"][0].startswith("the app exited during startup")
+    assert "bad config" in smoke["detail"]["log"]
+
+
+def test_judge_smoke():
+    assert RN.judge_smoke({"error": "no healthy /api/health within 120s"}) == ["no healthy /api/health within 120s"]
+    assert RN.judge_smoke({"results": {"/": 200, "/x": 401, "/y": 503, "/z": "error: reset"}}) == [
+        "GET /y returned 503", "GET /z: error: reset"]
+    assert RN.judge_smoke({"results": {"/": 200}}) == []
+
+
+def test_skill_items_do_not_boot_the_app(repo, tmp_path, store):
+    pid = approved(store)
+    res = run(RN.run_item(pid, implement=impl({SKILL: GOOD_SKILL}), evaluate=evals_pass, store=store,
+                          cfg=cfg_for(repo, tmp_path)))
+    assert res["ok"] and "smoke" not in [g["name"] for g in res["gates"]]
+
+
+def test_changed_paths_parses_porcelain(repo):
+    (repo / "README.md").write_text("changed\n")                    # " M README.md": leading space
+    (repo / "dir with space").mkdir()
+    (repo / "dir with space" / 'q"uote.txt').write_text("x")        # untracked, odd name
+    sh("git", "mv", "tests/test_builtin_skills.py", "tests/renamed.py", cwd=repo)
+    got = RN.changed_paths(repo)
+    assert sorted(got) == sorted(["README.md", 'dir with space/q"uote.txt',
+                                  "tests/renamed.py", "tests/test_builtin_skills.py"])

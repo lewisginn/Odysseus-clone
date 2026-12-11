@@ -90,6 +90,7 @@ All three are admin-only and show up in Tasks.
    - **syntax.** `py_compile`, `node --check`, JSON, and SKILL.md frontmatter (the name must match its folder).
    - **tests.** The relevant slice per kind, plus any `tests/test_fork_*` the item adds, plus `ODYSSEUS_SELFIMPROVE_TESTS`. They run in a subprocess with secrets stripped from the environment, proxies pointed at a dead port, `PIP_NO_INDEX`, a private data dir, a time limit, and on POSIX CPU and memory rlimits.
    - **mcp** (MCP items only). Starts the new server over stdio in the same sandbox with the official MCP client. It must complete the handshake and list at least one tool, each with a unique valid name, a description, and a valid JSON Schema object for its input. Then it runs the plan's tool acceptance checks (below), 20 s per call.
+   - **smoke** (core items only). Boots the worktree's app on a free loopback port (sandboxed if Docker is on) with auth on and a throwaway data dir, waits for `/api/health`, then GETs `/api/ready`, `/`, `/api/version` and `/api/selfimprove/queue`. A crash on startup, no health within 120 s, or any 5xx fails it.
    - **evals.** For prompt-visible changes (skills), the instruction eval harness runs with the new skill in context and must not regress, and the plan's prompt acceptance checks must pass outright. Other kinds skip this gate and say so.
 5. **Commit** the approved files on the item branch, pass or fail, so you can inspect what was produced.
 6. **Merge** only if every gate passed: a compare-and-swap fast-forward of the integration branch. Bringing that work into the branch you run is **your** step. Either:
@@ -160,7 +161,7 @@ Then add `ODYSSEUS_SELFIMPROVE_SANDBOX=docker` to `.env` and restart. Rebuild th
 - **Without Docker, the gates are not a security boundary.** By default (`ODYSSEUS_SELFIMPROVE_SANDBOX=none`) the tests and MCP gates run code the model wrote, as your user. The policy gate, env scrubbing, and time and memory limits make an accident unlikely and an obvious attack visible. They can't stop deliberately obfuscated code. Two things keep this acceptable: you approve every plan, and the integration branch is merged only by you. **Turn on the Docker sandbox** (below) once Docker Desktop is installed.
 - **Files are re-checked after the gates.** Whatever runs during the gates, the committed files must be byte-for-byte what the policy gate checked; otherwise the item fails with an `integrity` gate and the checked content is committed for inspection.
 - **Windows** gets the wall-clock limit only. `resource` rlimits are POSIX-only.
-- **Evals** check behaviour changes visible in the prompt. MCP items get a protocol smoke test (handshake and tool listing), not a correctness check of each tool. Core items rely on the existing tests.
+- **Evals** check behaviour changes visible in the prompt. MCP items get a protocol smoke test (handshake and tool listing) plus any tool calls the plan's checks declare. Core items get the existing tests and a boot-and-GET smoke test, which proves the app still starts, not that the change is right.
 - **New MCP servers** land as files. Registering one in Settings → MCP stays manual, deliberately.
 - **Quality depends on your model.** A 14B model writes small skills well. Larger `core` changes will often fail a gate, which is the intended outcome.
 
